@@ -21,7 +21,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Trip Workspace",
+  title: "Calin Travel G",
   description: "Plan a flexible trip and tune it with trade-off alternatives.",
 };
 

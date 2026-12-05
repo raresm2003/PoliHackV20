@@ -591,7 +591,7 @@ export function IntentBar({
       <form onSubmit={handleSubmit} className={styles.form}>
         <div className={styles.brand}>
           <Sparkles className={styles.brandIcon} />
-          <span className={styles.brandText}>Trip Workspace</span>
+          <span className={styles.brandText}>Calin Travel G</span>
         </div>
 
         <div className={styles.segmentsBar}>

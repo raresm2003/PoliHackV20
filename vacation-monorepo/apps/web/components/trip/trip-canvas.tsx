@@ -97,9 +97,15 @@ function SearchProgress({ steps }: { steps: StatusStep[] }) {
   );
 }
 
-function EmptyState() {
+function EmptyState({ notice }: { notice: string | null }) {
   return (
     <div className={styles.empty}>
+      {notice && (
+        <div role="status" className={styles.resyncNotice}>
+          <Info className={styles.resyncNoticeDoneIcon} />
+          {notice}
+        </div>
+      )}
       <Sun className={styles.emptyIcon} />
       <h2 className={styles.emptyHeading}>Where should we go?</h2>
       <p className={styles.emptyText}>
@@ -117,6 +123,7 @@ function Shell({ children }: { children: ReactNode }) {
 }
 
 const DATA_SOURCE: Record<TripWorkspaceState["dataSource"], { label: string; hint: string }> = {
+  live: { label: "Live Data", hint: "Real fares and rates from Duffel and LiteAPI" },
   sandbox: { label: "Sandbox Data", hint: "Prices from the Duffel and LiteAPI sandboxes, not bookable fares" },
   mock: { label: "Mock Data", hint: "Made-up demo data" },
 };
@@ -153,7 +160,7 @@ export function TripCanvas({
   if (!workspace) {
     return (
       <Shell>
-        <EmptyState />
+        <EmptyState notice={resyncNotice} />
       </Shell>
     );
   }
@@ -214,7 +221,7 @@ export function TripCanvas({
         <Separator />
         <BudgetSummary workspace={workspace} />
         <p className={styles.verifiedText}>
-          {workspace.dataSource === "mock" ? "Mock data" : "Sandbox prices"} · last verified{" "}
+          {{ live: "Live prices", sandbox: "Sandbox prices", mock: "Mock data" }[workspace.dataSource]} · last verified{" "}
           {new Date(pricing.lastVerifiedAt).toLocaleString("en-US", {
             timeZone: "UTC",
             dateStyle: "medium",

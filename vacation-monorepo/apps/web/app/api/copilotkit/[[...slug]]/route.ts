@@ -7,16 +7,16 @@ import {
 import {
   AGENT_ID,
   COPILOTKIT_RUNTIME_PATH,
-  ORCHESTRATOR_URL,
+  ORCHESTRATOR_AGUI_URL,
   USE_MOCK,
 } from "@/lib/env";
 
 /**
  * CopilotKit v2 runtime. In live mode it proxies the `vacation` agent to the
- * orchestrator's AG-UI endpoint; in mock mode the UI never calls this route,
+ * orchestrator's AG-UI endpoint (POST {NEXT_PUBLIC_ORCHESTRATOR_URL}/ag-ui); in mock mode the UI never calls this route,
  * so it answers with 503 to make an accidental call obvious.
  */
-const liveUrl = !USE_MOCK ? ORCHESTRATOR_URL : undefined;
+const liveUrl = !USE_MOCK ? ORCHESTRATOR_AGUI_URL : undefined;
 
 const handler = liveUrl
   ? createCopilotRuntimeHandler({

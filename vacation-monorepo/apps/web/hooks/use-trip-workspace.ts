@@ -1,12 +1,11 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAgent, useCopilotKit, type ActivityMessage } from "@copilotkit/react-core/v2";
 import {
   SwapRequestSchema,
   SwapResponseSchema,
   TripWorkspaceStateSchema,
-  VacationIntentSchema,
   recalculateWorkspacePricing,
   type SlotKey,
   type TripWorkspaceState,
@@ -14,7 +13,7 @@ import {
 } from "@vacation/contracts";
 import mockTripJson from "@vacation/contracts/fixtures/mock-trip.json";
 import mockTripResyncJson from "@vacation/contracts/fixtures/mock-trip-resync.json";
-import { AGENT_ID, SWAP_API_PATH, TRIP_ID_HEADER, USE_MOCK } from "@/lib/env";
+import { AGENT_ID, RESYNC_API_PATH, SWAP_API_PATH, USE_MOCK } from "@/lib/env";
 import { EMPTY_INTENT } from "@/lib/intent-draft";
 import { planMockRefinement } from "@/lib/mock-copilot";
 import {
@@ -344,72 +343,118 @@ function useMockTripWorkspace(): TripWorkspaceApi {
 
 // ---------------------------------------------------------------------------
 // Live mode: the orchestrator agent owns the state, reached over AG-UI through
-// the CopilotKit runtime at /api/copilotkit.
+// the CopilotKit runtime at /api/copilotkit (proxied to the orchestrator's
+// POST /ag-ui).
 //
-// Shared state contract (agent.state):
-//   { intent, workspace, statusSteps, resyncNotice }
-// One-off commands travel in forwardedProps.command:
-//   { type: "plan" } | { type: "resync", reason } | { type: "refine" }
-// Same-date swaps are applied here (no LLM); date-changing flight swaps go
-// through POST /api/swap, which returns a SwapResponse.
+// Contract with apps/orchestrator (src/pipeline/rerollEngine.ts):
+// - agent.state IS the TripWorkspaceState: the orchestrator's STATE_SNAPSHOT
+//   replaces it with the workspace, and a refine run sends it back, local
+//   swaps and locks included.
+// - "Find Best Trip" runs with state `{ tripId, formIntent }` and
+//   forwardedProps.command `{ type: "plan" }`: a fresh search from the form.
+// - A chat message runs with forwardedProps.command `{ type: "refine" }`; the
+//   orchestrator classifies it (re-roll, new search or answer).
+// - Progress arrives as AG-UI STEP_STARTED / STEP_FINISHED events.
+// - Same-date swaps are applied here (no LLM). A date-changing flight swap
+//   goes through POST /api/swap, then POST /api/resync rebuilds the stay.
 // ---------------------------------------------------------------------------
 
-interface AgentSharedState {
-  intent?: unknown;
-  workspace?: unknown;
-  statusSteps?: unknown;
-  resyncNotice?: unknown;
+/** Labels for the orchestrator's AG-UI step names. */
+const LIVE_STEP_LABELS: Record<string, string> = {
+  intent_planning: "Reading your trip and picking travel windows...",
+  tool_search: "Searching flights, stays and activities...",
+  feasibility_filtering: "Filtering by budget, dates and flight time...",
+  curation: "Curating best trip + 3 trade-off alternatives...",
+};
+
+/** The steps a full search goes through, shown as pending before they start. */
+const LIVE_PLAN_STEPS = ["intent_planning", "tool_search", "feasibility_filtering", "curation"];
+
+function liveStepLabel(stepName: string): string {
+  return LIVE_STEP_LABELS[stepName] ?? `${stepName.replaceAll("_", " ")}...`;
 }
 
-function isStatusStep(value: unknown): value is StatusStep {
-  if (typeof value !== "object" || value === null) return false;
-  const step = value as Record<string, unknown>;
-  return (
-    typeof step.id === "string" &&
-    typeof step.label === "string" &&
-    (step.status === "pending" || step.status === "running" || step.status === "done")
+function withStepStatus(steps: StatusStep[], stepName: string, status: StatusStepState): StatusStep[] {
+  if (!steps.some((step) => step.id === stepName)) {
+    return [...steps, { id: stepName, label: liveStepLabel(stepName), status }];
+  }
+  return steps.map((step) => (step.id === stepName ? { ...step, status } : step));
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+async function postJson(path: string, body: unknown): Promise<unknown> {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new Error(
+      typeof data === "object" && data !== null && "error" in data ? String(data.error) : `HTTP ${response.status}`
+    );
+  }
+  return data;
+}
+
+async function postSwap(workspace: TripWorkspaceState, slot: SlotKey, alternativeId: string) {
+  const request = SwapRequestSchema.parse({ slot, alternativeId });
+  return SwapResponseSchema.parse(await postJson(SWAP_API_PATH, { ...request, workspace }));
+}
+
+async function postResync(workspace: TripWorkspaceState): Promise<TripWorkspaceState> {
+  const data = await postJson(RESYNC_API_PATH, { workspace });
+  return TripWorkspaceStateSchema.parse(
+    typeof data === "object" && data !== null && "workspace" in data ? data.workspace : undefined
   );
 }
 
-async function postSwap(tripId: string, slot: SlotKey, alternativeId: string) {
-  const response = await fetch(SWAP_API_PATH, {
-    method: "POST",
-    headers: { "content-type": "application/json", [TRIP_ID_HEADER]: tripId },
-    body: JSON.stringify(SwapRequestSchema.parse({ slot, alternativeId })),
-  });
-  const body: unknown = await response.json().catch(() => null);
-  if (!response.ok) {
-    const message =
-      typeof body === "object" && body !== null && "error" in body ? String(body.error) : `HTTP ${response.status}`;
-    throw new Error(message);
-  }
-  return SwapResponseSchema.parse(body);
+/** Copies the lock flags of `from` onto `to` (the user may toggle them mid-request). */
+function withLocksFrom(to: TripWorkspaceState, from: TripWorkspaceState): TripWorkspaceState {
+  return (Object.keys(to.slots) as SlotKey[]).reduce(
+    (state, slot) => withSlotLocked(state, slot, from.slots[slot].locked),
+    to
+  );
 }
 
 function useLiveTripWorkspace(): TripWorkspaceApi {
   const { agent } = useAgent({ agentId: AGENT_ID });
   const { copilotkit } = useCopilotKit();
-  const shared = (agent.state ?? {}) as AgentSharedState;
+  const [intent, setIntent] = useState<VacationIntent>(DEFAULT_INTENT);
+  const [statusSteps, setStatusSteps] = useState<StatusStep[]>([]);
   const [resyncingSlots, setResyncingSlots] = useState<SlotKey[]>([]);
   const [swapFeedback, setSwapFeedback] = useState<SwapFeedback | null>(null);
-  const [localNotice, setLocalNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const workspace = useMemo(() => {
-    const parsed = TripWorkspaceStateSchema.safeParse(shared.workspace);
+    const parsed = TripWorkspaceStateSchema.safeParse(agent.state);
     return parsed.success ? relabelAlternatives(recalculateWorkspacePricing(parsed.data)) : null;
-  }, [shared.workspace]);
+  }, [agent.state]);
 
-  const intent = useMemo(() => {
-    const parsed = VacationIntentSchema.safeParse(shared.intent);
-    return parsed.success ? parsed.data : DEFAULT_INTENT;
-  }, [shared.intent]);
+  // Latest workspace for async callbacks that outlive the render they began in.
+  const workspaceRef = useRef(workspace);
+  useEffect(() => {
+    workspaceRef.current = workspace;
+  }, [workspace]);
 
-  const statusSteps = useMemo(
-    () => (Array.isArray(shared.statusSteps) ? shared.statusSteps.filter(isStatusStep) : []),
-    [shared.statusSteps]
-  );
-
-  const sharedNotice = typeof shared.resyncNotice === "string" ? shared.resyncNotice : null;
+  // Step progress and run errors come from the AG-UI event stream.
+  useEffect(() => {
+    const { unsubscribe } = agent.subscribe({
+      onStepStartedEvent: ({ event }) => {
+        setStatusSteps((steps) => withStepStatus(steps, event.stepName, "running"));
+      },
+      onStepFinishedEvent: ({ event }) => {
+        setStatusSteps((steps) => withStepStatus(steps, event.stepName, "done"));
+      },
+      onRunErrorEvent: ({ event }) => {
+        setNotice(`The trip agent hit an error: ${event.message}`);
+      },
+    });
+    return unsubscribe;
+  }, [agent]);
 
   // Text turns plus activity messages (A2UI surfaces and other agent UI).
   // Tool-call-only assistant messages and tool results have no text to show.
@@ -430,12 +475,14 @@ function useLiveTripWorkspace(): TripWorkspaceApi {
   );
 
   /** What the current agent run is for, so the UI knows which spinner to show. */
-  const [runKind, setRunKind] = useState<"plan" | "refine" | "resync" | null>(null);
+  const [runKind, setRunKind] = useState<"plan" | "refine" | null>(null);
   const runAgent = useCallback(
-    async (kind: "plan" | "refine" | "resync", command: Record<string, unknown>) => {
+    async (kind: "plan" | "refine") => {
       setRunKind(kind);
       try {
-        await copilotkit.runAgent({ agent, forwardedProps: { command: { type: kind, ...command } } });
+        await copilotkit.runAgent({ agent, forwardedProps: { command: { type: kind } } });
+      } catch (error) {
+        setNotice(`The trip agent hit an error: ${errorMessage(error)}`);
       } finally {
         setRunKind((current) => (current === kind ? null : current));
       }
@@ -444,80 +491,96 @@ function useLiveTripWorkspace(): TripWorkspaceApi {
   );
 
   const setSharedWorkspace = useCallback(
-    (next: TripWorkspaceState) => agent.setState({ ...(agent.state ?? {}), workspace: next }),
+    (next: TripWorkspaceState) => {
+      workspaceRef.current = next;
+      agent.setState(next);
+    },
     [agent]
   );
 
   const submitIntent = useCallback(
     async (nextIntent: VacationIntent) => {
-      setLocalNotice(null);
+      if (agent.isRunning) return;
+      setIntent(nextIntent);
+      setNotice(null);
       setSwapFeedback(null);
-      agent.setState({
-        ...(agent.state ?? {}),
-        intent: nextIntent,
-        workspace: null,
-        statusSteps: [],
-        resyncNotice: null,
-      });
-      await runAgent("plan", {});
+      setResyncingSlots([]);
+      setStatusSteps(
+        LIVE_PLAN_STEPS.map((id) => ({ id, label: liveStepLabel(id), status: "pending" as const }))
+      );
+      // A new trip id keeps this search apart from the thread's earlier trip.
+      agent.setState({ tripId: `trip_${newId()}`, formIntent: nextIntent });
+      await runAgent("plan");
     },
     [agent, runAgent]
   );
 
   const swapSlot = useCallback(
     async (slot: SlotKey, alternativeId: string) => {
-      if (!workspace || workspace.slots[slot].locked || resyncingSlots.length > 0) return;
+      if (!workspace || workspace.slots[slot].locked || resyncingSlots.length > 0 || agent.isRunning) return;
 
       if (!needsDateResync(workspace, slot, alternativeId)) {
         const { next, feedback } = instantSwap(workspace, slot, alternativeId);
         setSharedWorkspace(next);
-        setLocalNotice(null);
+        setNotice(null);
         setSwapFeedback(feedback);
         return;
       }
 
       setSwapFeedback(null);
       setResyncingSlots(RESYNC_SLOTS);
-      setLocalNotice(resyncingNotice(workspace, alternativeId));
+      setNotice(resyncingNotice(workspace, alternativeId));
       try {
-        const result = await postSwap(workspace.tripId, slot, alternativeId);
-        setSharedWorkspace(withSlotLocked(reprice(result.workspace), "flight", true));
-        if (result.requiresDateResync) {
-          const reason = result.resyncReason ?? "Your flight dates changed.";
-          setLocalNotice(reason);
-          await runAgent("resync", { reason });
-          // Once the agent has reported on the resync, its notice replaces ours.
-          if (typeof (agent.state as AgentSharedState | undefined)?.resyncNotice === "string") {
-            setLocalNotice(null);
-          }
-        } else {
-          setLocalNotice(null);
+        // The orchestrator moves the dates and pins the new flight.
+        const result = await postSwap(workspace, slot, alternativeId);
+        const moved = reprice(withLocksFrom(result.workspace, workspaceRef.current ?? workspace));
+        setSharedWorkspace(withSlotLocked(moved, "flight", true));
+        if (!result.requiresDateResync) {
+          setNotice(null);
+          return;
         }
+        setNotice(result.resyncReason ?? "Your flight dates changed. Re-syncing your stay…");
+        let resynced: TripWorkspaceState;
+        try {
+          resynced = await postResync(withSlotLocked(moved, "flight", true));
+        } catch (error) {
+          // The flight did move; only the stay is still on the old dates.
+          setNotice(`Your flight moved, but re-syncing the stay failed: ${errorMessage(error)}`);
+          return;
+        }
+        const latest = workspaceRef.current ?? resynced;
+        setSharedWorkspace(reprice(withLocksFrom(resynced, latest)));
+        setNotice(
+          `Your flight now runs ${formatDateRange(resynced.selectedDates.start, resynced.selectedDates.end)}, so your stay moved to ${resynced.slots.accommodation.selected.name}.`
+        );
       } catch (error) {
-        setLocalNotice(`Couldn't swap the flight: ${error instanceof Error ? error.message : String(error)}`);
+        setNotice(`Couldn't swap the flight: ${errorMessage(error)}`);
       } finally {
         setResyncingSlots([]);
       }
     },
-    [agent, resyncingSlots.length, runAgent, setSharedWorkspace, workspace]
+    [agent, resyncingSlots.length, setSharedWorkspace, workspace]
   );
 
   const toggleLock = useCallback(
     (slot: SlotKey) => {
-      // Local state only: the agent reads locks on its next run.
-      if (workspace) setSharedWorkspace(withLockToggled(workspace, slot));
+      // Local state only: agent.state goes to the orchestrator on the next run.
+      const current = workspaceRef.current;
+      if (current) setSharedWorkspace(withLockToggled(current, slot));
     },
-    [setSharedWorkspace, workspace]
+    [setSharedWorkspace]
   );
 
   const sendRefinement = useCallback(
     async (message: string) => {
       const text = message.trim();
-      if (!text || agent.isRunning) return;
+      if (!text || agent.isRunning || resyncingSlots.length > 0) return;
+      setSwapFeedback(null);
+      setStatusSteps([]);
       agent.addMessage({ id: newId(), role: "user", content: text });
-      await runAgent("refine", {});
+      await runAgent("refine");
     },
-    [agent, runAgent]
+    [agent, resyncingSlots.length, runAgent]
   );
 
   return {
@@ -526,7 +589,7 @@ function useLiveTripWorkspace(): TripWorkspaceApi {
     isSearching: agent.isRunning && runKind === "plan",
     isRefining: agent.isRunning && runKind === "refine",
     statusSteps,
-    resyncNotice: localNotice ?? sharedNotice,
+    resyncNotice: notice,
     resyncingSlots,
     swapFeedback,
     messages,

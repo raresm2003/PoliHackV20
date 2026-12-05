@@ -417,6 +417,55 @@ describe("rerollEngine handleAgentTurn", () => {
     expect(messages[0]).toMatch(/locked/i);
   });
 
+  it("treats a forwardedProps 'plan' command as a fresh search, ignoring the stored workspace and earlier chat", async () => {
+    const existing = createLockedFlightWorkspace();
+    const sessions = createSessionStore();
+    sessions.set(existing);
+
+    const tools: TravelToolProvider = {
+      getPriceWindow: vi.fn(),
+      getWeather: vi.fn(),
+      searchFlights: vi.fn(),
+      searchStays: vi.fn(),
+      searchActivities: vi.fn(),
+    };
+    // Stop the run at the first LLM call; only its routing matters here.
+    mockGenerateStructured.mockRejectedValueOnce(new Error("stop after routing"));
+
+    const formIntent = {
+      location: { mode: "exact", queries: ["Porto"], originIata: "OTP" },
+      period: { mode: "exact", startDate: "2027-06-01", endDate: "2027-06-05" },
+      party: { adults: 2 },
+      budget: { currency: "EUR", hardMax: 1200, priority: "balanced" },
+    };
+    const { emit } = createMockEmitter();
+
+    await expect(
+      handleAgentTurn({
+        input: {
+          threadId: existing.tripId,
+          runId: "run_plan",
+          state: { tripId: "trip_fresh_plan", formIntent },
+          messages: [{ id: "u1", role: "user", content: "cheaper flights please" }],
+          tools: [],
+          context: [],
+          forwardedProps: { command: { type: "plan" } },
+        },
+        tools,
+        emit,
+        sessions,
+      })
+    ).rejects.toThrow("stop after routing");
+
+    expect(mockGenerateStructured).toHaveBeenCalledTimes(1);
+    const call = mockGenerateStructured.mock.calls[0]![0] as { prompt: string; instructions: string };
+    // Routed to the intent planner (not the follow-up classifier), with no chat message.
+    expect(call.instructions).toMatch(/intent normalization planner/);
+    expect(call.prompt).toContain('"Porto"');
+    expect(call.prompt).toContain("userMessage: (none provided");
+    expect(call.prompt).not.toContain("cheaper flights");
+  });
+
   it("answers questions directly from current workspace without calling travel APIs", async () => {
     const initialWorkspace = createLockedFlightWorkspace();
     const tools: TravelToolProvider = {
