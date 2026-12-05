@@ -110,10 +110,10 @@ export function createTravelMcpServer(): McpServer {
   }, safeToolWrapper("search_flights", DUFFEL, searchFlights));
 
   server.registerTool("search_stays", {
-    description: "Find hotels and their lowest available rates for a city and stay dates. Each stay ID is an offer ID for check_stay_rate.",
+    description: "Find hotels and their lowest available rates for a city and stay dates. countryCode (ISO 3166-1 alpha-2) is resolved from cityName when omitted. Each stay ID is an offer ID for check_stay_rate.",
     inputSchema: z.object({
       cityName,
-      countryCode: z.string().trim().regex(/^[A-Za-z]{2}$/),
+      countryCode: z.string().trim().regex(/^[A-Za-z]{2}$/).optional(),
       checkIn: isoDate,
       checkOut: isoDate,
       adults,
@@ -132,12 +132,20 @@ export function createTravelMcpServer(): McpServer {
   }, safeToolWrapper("check_stay_rate", LITEAPI, checkStayRate));
 
   server.registerTool("get_weather_window", {
-    description: "Get daily weather and a summary for a city and date range, using a seasonal estimate beyond the forecast window.",
-    inputSchema: z.object({ cityName, startDate: isoDate, endDate: isoDate })
-      .refine(({ startDate, endDate }) => endDate >= startDate, {
-        path: ["endDate"], message: "endDate must be on or after startDate.",
-      }),
-  }, safeToolWrapper("get_weather_window", OPEN_METEO, getWeatherWindow));
+    description: "Get daily weather and a summary for a city (or lat/lng) and date range, using a seasonal estimate beyond the forecast window.",
+    inputSchema: z.object({
+      cityName: cityName.optional(),
+      lat: z.number().min(-90).max(90).optional(),
+      lng: z.number().min(-180).max(180).optional(),
+      startDate: isoDate,
+      endDate: isoDate,
+    }).refine(({ startDate, endDate }) => endDate >= startDate, {
+      path: ["endDate"], message: "endDate must be on or after startDate.",
+    }).refine(({ cityName, lat, lng }) => cityName !== undefined || (lat !== undefined && lng !== undefined), {
+      path: ["cityName"], message: "Provide cityName or both lat and lng.",
+    }),
+  }, safeToolWrapper("get_weather_window", OPEN_METEO, ({ lng, ...rest }: { cityName?: string; lat?: number; lng?: number; startDate: string; endDate: string }) =>
+    getWeatherWindow({ ...rest, ...(lng !== undefined ? { lon: lng } : {}) })));
 
   server.registerTool("search_activities", {
     description: "Find places and activities in a city, with optional interest tags and a radius in meters.",

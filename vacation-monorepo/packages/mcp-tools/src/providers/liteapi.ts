@@ -1,6 +1,7 @@
 import { StayOptionSchema, type StayOption } from "@vacation/contracts";
 import { withRedisCache } from "../lib/cache.js";
 import { fetchJsonWithTimeout, UpstreamApiError } from "../lib/http.js";
+import { geocodeCity } from "./weather.js";
 
 const LITEAPI_HOST = "api.liteapi.travel";
 const BASE_URL = `https://${LITEAPI_HOST}/v3.0`;
@@ -12,7 +13,9 @@ interface HotelLocation {
   countryCode: string;
 }
 
-export interface SearchStaysParams extends HotelLocation {
+export interface SearchStaysParams extends Omit<HotelLocation, "countryCode"> {
+  /** ISO 3166-1 alpha-2. When omitted, it is resolved by geocoding cityName. */
+  countryCode?: string;
   checkIn: string;
   checkOut: string;
   adults: number;
@@ -194,7 +197,7 @@ function stayValue(stay: StayOption): number {
   return stay.rating / Math.max(stay.totalPrice, Number.EPSILON);
 }
 
-export const searchStays = withRedisCache<SearchStaysParams, StayOption[]>({
+const searchStaysCached = withRedisCache<SearchStaysParams & HotelLocation, StayOption[]>({
   namespace: "liteapi:stays:v1",
   ttlSeconds: 900,
   keyBuilder: (params) => JSON.stringify([
@@ -229,6 +232,8 @@ export const searchStays = withRedisCache<SearchStaysParams, StayOption[]>({
       `${BASE_URL}/hotels/rates`,
       {
         method: "POST",
+        // Live rate searches routinely take 12-20 s under parallel load.
+        timeoutMs: 25_000,
         headers: liteApiHeaders(),
         body: JSON.stringify({
           hotelIds: hotels.map(({ id }) => id),
@@ -285,6 +290,11 @@ export const searchStays = withRedisCache<SearchStaysParams, StayOption[]>({
     }));
   },
 });
+
+export async function searchStays(params: SearchStaysParams) {
+  const countryCode = params.countryCode?.trim() || (await geocodeCity(params.cityName)).countryCode;
+  return searchStaysCached({ ...params, countryCode });
+}
 
 export async function checkStayRate({ offerId }: { offerId: string }): Promise<StayRateCheck> {
   if (!offerId.trim()) throw new RangeError("offerId is required.");

@@ -16,7 +16,10 @@ export interface GeocodedCity {
 }
 
 export interface WeatherWindowParams {
-  cityName: string;
+  /** Either cityName or lat/lon must be given; coordinates skip geocoding. */
+  cityName?: string;
+  lat?: number;
+  lon?: number;
   startDate: string;
   endDate: string;
 }
@@ -182,10 +185,18 @@ const getCachedWeather = withRedisCache<{
   },
 });
 
-export async function getWeatherWindow({ cityName, startDate, endDate }: WeatherWindowParams) {
+export async function getWeatherWindow({ cityName, lat: latIn, lon: lonIn, startDate, endDate }: WeatherWindowParams) {
   const start = performance.now();
   SelectedDatesSchema.parse({ start: startDate, end: endDate });
-  const { lat, lon, timezone } = await geocodeCity(cityName);
+  let location: { lat: number; lon: number; timezone: string };
+  if (latIn !== undefined && lonIn !== undefined) {
+    const { lat, lng } = CoordinatesSchema.parse({ lat: latIn, lng: lonIn });
+    // Without a geocoded timezone, UTC is close enough for the 15-day forecast horizon.
+    location = { lat, lon: lng, timezone: "UTC" };
+  } else {
+    location = await geocodeCity(cityName ?? "");
+  }
+  const { lat, lon, timezone } = location;
   const forecastEnd = Date.parse(localDate(timezone)) + 15 * MILLISECONDS_PER_DAY;
   const isSeasonalEstimate = Date.parse(endDate) > forecastEnd;
   const result = await getCachedWeather({ lat, lon, startDate, endDate, isSeasonalEstimate });
