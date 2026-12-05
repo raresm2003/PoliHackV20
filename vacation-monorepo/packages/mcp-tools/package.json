@@ -1,0 +1,35 @@
+{
+  "name": "@vacation/mcp-tools",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./server": "./dist/server.js",
+    "./cache": "./dist/lib/cache.js",
+    "./http": "./dist/lib/http.js",
+    "./providers/duffel": "./dist/providers/duffel.js",
+    "./providers/geoapify": "./dist/providers/geoapify.js",
+    "./providers/liteapi": "./dist/providers/liteapi.js",
+    "./providers/weather": "./dist/providers/weather.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "start": "node dist/index.js",
+    "stdio": "node dist/stdio.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@upstash/redis": "^1.41.1",
+    "@vacation/contracts": "workspace:*",
+    "express": "^5.3.0",
+    "zod": "^4.6.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.20.7",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.0"
+  }
+}

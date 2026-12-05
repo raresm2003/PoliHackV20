@@ -417,8 +417,8 @@ async function runFullPipeline(params: {
   const originIata = plan.intent.location.originIata ?? "OTP";
   const currency = plan.intent.budget.currency;
 
-  const [sliceResults, activities] = await Promise.all([
-    Promise.all(
+  const [settledSlices, activities] = await Promise.all([
+    Promise.allSettled(
       plan.slices.map(async (slice) => {
         const [sliceFlights, sliceStays] = await Promise.all([
           tools.searchFlights!({
@@ -445,6 +445,7 @@ async function runFullPipeline(params: {
     ),
     tools.searchActivities!({
       destination: primarySlice.destination.city,
+      destinationIata: primarySlice.destination.iataCode,
       lat: primarySlice.destination.lat,
       lng: primarySlice.destination.lng,
       tags: plan.intent.activities?.tags,
@@ -452,6 +453,27 @@ async function runFullPipeline(params: {
       currency,
     }),
   ]);
+
+  // A transient provider failure on one date slice should not sink the whole
+  // run; drop that slice and continue as long as at least one succeeded.
+  const sliceResults = settledSlices.flatMap((result, idx) => {
+    if (result.status === "fulfilled") return [result.value];
+    const slice = plan.slices[idx];
+    console.warn(
+      `[orchestrator] dropping slice ${slice?.destination.iataCode} ${slice?.startDate}..${slice?.endDate}: ${
+        result.reason instanceof Error ? result.reason.message : String(result.reason)
+      }`
+    );
+    return [];
+  });
+  if (sliceResults.length === 0) {
+    const firstFailure = settledSlices.find(
+      (r): r is PromiseRejectedResult => r.status === "rejected"
+    );
+    throw firstFailure?.reason instanceof Error
+      ? firstFailure.reason
+      : new Error("All date slices failed during tool search");
+  }
 
   const flights = dedupeById(sliceResults.flatMap((r) => r.sliceFlights));
   const stays = dedupeById(sliceResults.flatMap((r) => r.sliceStays));
@@ -750,6 +772,7 @@ export async function handleAgentTurn(
           }
           return tools.searchActivities({
             destination,
+            destinationIata,
             lat: coords.lat,
             lng: coords.lng,
             tags: cloned.intent.activities?.tags,

@@ -25,6 +25,10 @@ import {
   defaultSessionStore,
   type SessionStore,
 } from "./store/sessions.js";
+import {
+  DEFAULT_MCP_SERVER_URL,
+  createMcpTravelTools,
+} from "./tools/mcpTools.js";
 import { createMockTravelTools } from "./tools/mockTools.js";
 
 export * from "./agui/emitter.js";
@@ -35,6 +39,7 @@ export * from "./pipeline/intentPlanner.js";
 export * from "./pipeline/rerollEngine.js";
 export * from "./pipeline/swapEngine.js";
 export * from "./store/sessions.js";
+export * from "./tools/mcpTools.js";
 export * from "./tools/mockTools.js";
 
 const SwapRouteBodySchema = SwapRequestSchema.extend({
@@ -78,23 +83,35 @@ const unconfiguredTools: TravelToolProvider = {
   },
 };
 
-function resolveTools(customTools?: OrchestratorTools): TravelToolProvider {
-  if (customTools) {
-    return {
-      ...unconfiguredTools,
-      ...customTools,
-    };
-  }
+/**
+ * Tool provider precedence: explicit options.tools, then USE_MOCK_TOOLS=true,
+ * then the @vacation/mcp-tools server at MCP_SERVER_URL (default :4001/mcp).
+ */
+function createDefaultTools(): TravelToolProvider {
   if (process.env.USE_MOCK_TOOLS === "true") {
     return createMockTravelTools();
   }
-  return unconfiguredTools;
+  const url = process.env.MCP_SERVER_URL?.trim();
+  return createMcpTravelTools(url ? { url } : {});
+}
+
+function mergeTools(customTools: OrchestratorTools): TravelToolProvider {
+  return {
+    ...unconfiguredTools,
+    ...customTools,
+  };
 }
 
 export function createOrchestratorApp(
   options: OrchestratorAppOptions = {}
 ): Hono {
   const sessions = options.sessions ?? defaultSessionStore;
+  // One provider per app, so the MCP client connection is reused across requests.
+  let defaultTools: TravelToolProvider | undefined;
+  const resolveTools = (): TravelToolProvider =>
+    options.tools
+      ? mergeTools(options.tools)
+      : (defaultTools ??= createDefaultTools());
   const app = new Hono();
 
   app.use(
@@ -128,7 +145,7 @@ export function createOrchestratorApp(
     }
 
     const runInput = parsed.data as RunAgentInput;
-    const tools = resolveTools(options.tools);
+    const tools = resolveTools();
 
     return createAgUiStream(c.req.header("accept"), async (emit) => {
       await handleAgentTurn({
@@ -247,14 +264,7 @@ export function createOrchestratorApp(
       return c.json({ error: `Trip session "${tripId}" not found` }, 404);
     }
 
-    const tools = resolveTools(options.tools);
-    if (!options.tools && process.env.USE_MOCK_TOOLS !== "true") {
-      return c.json(
-        { error: "Resync tool provider is not configured" },
-        503
-      );
-    }
-
+    const tools = resolveTools();
     if (!tools.searchStays) {
       return c.json(
         { error: "Resync tool provider is not configured" },
@@ -332,7 +342,7 @@ if (isMain) {
     },
     (info) => {
       console.info(
-        `[orchestrator] listening on http://localhost:${info.port} (USE_MOCK_TOOLS=${process.env.USE_MOCK_TOOLS === "true"}, keys: gemini=${hasGeminiKey} groq=${hasGroqKey})`
+        `[orchestrator] listening on http://localhost:${info.port} (tools=${process.env.USE_MOCK_TOOLS === "true" ? "mock" : `mcp ${process.env.MCP_SERVER_URL?.trim() || DEFAULT_MCP_SERVER_URL}`}, keys: gemini=${hasGeminiKey} groq=${hasGroqKey})`
       );
     }
   );

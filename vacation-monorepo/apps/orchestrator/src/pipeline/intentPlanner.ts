@@ -84,6 +84,7 @@ export interface TravelToolProvider {
 
   searchActivities?(params: {
     destination: string;
+    destinationIata?: string;
     lat: number;
     lng: number;
     tags?: string[];
