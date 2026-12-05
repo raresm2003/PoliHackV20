@@ -1,9 +1,16 @@
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import express, { type ErrorRequestHandler } from "express";
+import { pipeline } from "node:stream/promises";
+import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import express, { type ErrorRequestHandler, type Response } from "express";
 import { createTravelMcpServer } from "./server.js";
 
 const app = express();
 const port = Number(process.env.MCP_PORT ?? 4001);
+
+function sendRpcError(res: Response, status: number, code: number, message: string): void {
+  res.status(status).type("json");
+  res.write(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code, message } }));
+  res.end();
+}
 
 app.get("/health", (_req, res) => {
   res.json({ status: "ok", tools: 6 });
@@ -11,18 +18,35 @@ app.get("/health", (_req, res) => {
 
 app.post("/mcp", express.json(), async (req, res) => {
   const server = createTravelMcpServer();
-  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+  const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   res.once("close", () => {
     void server.close().catch(() => console.error("[MCP] HTTP request cleanup failed."));
   });
 
   try {
     await server.connect(transport);
-    await transport.handleRequest(req, res, req.body);
+
+    const headers = new Headers();
+    for (const [name, value] of Object.entries(req.headers)) {
+      if (value !== undefined) headers.set(name, Array.isArray(value) ? value.join(", ") : value);
+    }
+    const url = new URL(req.originalUrl, `${req.protocol}://${req.get("host") ?? "localhost"}`);
+    const request = new Request(url, { method: req.method, headers });
+    const response = await transport.handleRequest(request, { parsedBody: req.body });
+
+    res.status(response.status);
+    response.headers.forEach((value, name) => res.setHeader(name, value));
+    if (response.body) {
+      // Let Node frame the response stream before writing the first body chunk.
+      res.flushHeaders();
+      await pipeline(response.body, res);
+    } else {
+      res.end();
+    }
   } catch {
     console.error("[MCP] HTTP request failed.");
     if (!res.headersSent) {
-      res.status(500).json({ jsonrpc: "2.0", id: null, error: { code: -32603, message: "Internal server error." } });
+      sendRpcError(res, 500, -32603, "Internal server error.");
     } else if (!res.writableEnded) {
       res.end();
     }
@@ -30,9 +54,8 @@ app.post("/mcp", express.json(), async (req, res) => {
 });
 
 app.all("/mcp", (_req, res) => {
-  res.set("Allow", "POST").status(405).json({
-    jsonrpc: "2.0", id: null, error: { code: -32000, message: "Method not allowed." },
-  });
+  res.set("Allow", "POST");
+  sendRpcError(res, 405, -32000, "Method not allowed.");
 });
 
 const handleBodyError: ErrorRequestHandler = (error: unknown, _req, res, next) => {
@@ -46,12 +69,12 @@ const handleBodyError: ErrorRequestHandler = (error: unknown, _req, res, next) =
     const rpcError = error.status === 400
       ? { code: -32700, message: "Invalid JSON request body." }
       : { code: -32600, message: "Invalid request body." };
-    res.status(error.status).json({ jsonrpc: "2.0", id: null, error: rpcError });
+    sendRpcError(res, error.status, rpcError.code, rpcError.message);
     return;
   }
 
   console.error("[MCP] HTTP request failed.");
-  res.status(500).json({ jsonrpc: "2.0", id: null, error: { code: -32603, message: "Internal server error." } });
+  sendRpcError(res, 500, -32603, "Internal server error.");
 };
 app.use("/mcp", handleBodyError);
 

@@ -99,6 +99,14 @@ function flightScore(offer: FlightOption): number {
   return offer.totalPrice + offer.durationMinutes / 4;
 }
 
+function duffelReturnDate(params: SearchFlightsParams): string | null {
+  // Duffel's sandbox no-offers scenario only applies to the one-way PVD to RAI request.
+  const isNoOffersScenario = process.env.DUFFEL_ACCESS_TOKEN?.trim().startsWith("duffel_test_")
+    && params.originIata.toUpperCase() === "PVD"
+    && params.destinationIata.toUpperCase() === "RAI";
+  return isNoOffersScenario ? null : params.returnDate;
+}
+
 export const searchFlights = withRedisCache<SearchFlightsParams, FlightOption[]>({
   namespace: "duffel:flights:v1",
   ttlSeconds: 900,
@@ -106,7 +114,7 @@ export const searchFlights = withRedisCache<SearchFlightsParams, FlightOption[]>
     params.originIata.toUpperCase(),
     params.destinationIata.toUpperCase(),
     params.departureDate,
-    params.returnDate,
+    duffelReturnDate(params),
     params.adults,
     params.childrenAges ?? [],
     params.cabinClass ?? "economy",
@@ -120,6 +128,12 @@ export const searchFlights = withRedisCache<SearchFlightsParams, FlightOption[]>
 
     const origin = params.originIata.toUpperCase();
     const destination = params.destinationIata.toUpperCase();
+    const slices = [{ origin, destination, departure_date: params.departureDate }];
+    const returnDate = duffelReturnDate(params);
+    if (returnDate !== null) {
+      slices.push({ origin: destination, destination: origin, departure_date: returnDate });
+    }
+
     const response = await fetchJsonWithTimeout<{ data: { offers: DuffelOffer[] } }>(
       `https://${DUFFEL_HOST}/air/offer_requests?return_offers=true`,
       {
@@ -137,10 +151,7 @@ export const searchFlights = withRedisCache<SearchFlightsParams, FlightOption[]>
               ...Array.from({ length: params.adults }, () => ({ type: "adult" })),
               ...(params.childrenAges ?? []).map((age) => ({ age })),
             ],
-            slices: [
-              { origin, destination, departure_date: params.departureDate },
-              { origin: destination, destination: origin, departure_date: params.returnDate },
-            ],
+            slices,
             cabin_class: params.cabinClass ?? "economy",
           },
         }),

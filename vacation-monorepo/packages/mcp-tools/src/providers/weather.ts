@@ -187,6 +187,7 @@ export async function getWeatherWindow({ cityName, startDate, endDate }: Weather
   SelectedDatesSchema.parse({ start: startDate, end: endDate });
   const { lat, lon, timezone } = await geocodeCity(cityName);
   const forecastEnd = Date.parse(localDate(timezone)) + 15 * MILLISECONDS_PER_DAY;
-  const result = await getCachedWeather({ lat, lon, startDate, endDate, isSeasonalEstimate: Date.parse(endDate) > forecastEnd });
-  return { ...result, latencyMs: performance.now() - start };
+  const isSeasonalEstimate = Date.parse(endDate) > forecastEnd;
+  const result = await getCachedWeather({ lat, lon, startDate, endDate, isSeasonalEstimate });
+  return { ...result, isSeasonalEstimate, latencyMs: performance.now() - start };
 }
