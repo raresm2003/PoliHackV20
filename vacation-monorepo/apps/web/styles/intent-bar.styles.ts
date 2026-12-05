@@ -1,39 +1,35 @@
-// Intent bar styles: form segments, fields, chips, presets
-// One ruled band across the top: serif wordmark, flat segments split by 1px rules,
-// constraints as a slash-separated line of text instead of boxed chips.
-
-const eyebrow = "text-[0.7rem] font-semibold tracking-[0.16em] text-muted-foreground uppercase";
+const label = "text-xs font-medium text-muted-foreground";
 
 export const styles = {
   // Segment
   segmentTrigger:
-    "flex min-w-0 flex-col items-start justify-center gap-1 px-3.5 py-3 text-left transition-colors duration-300 ease-out-quint hover:bg-warm/70 focus-visible:bg-warm focus-visible:outline-none aria-expanded:bg-warm aria-expanded:shadow-[inset_0_-2px_0_0_var(--color-primary)]",
-  segmentLabel: `flex items-center gap-1.5 ${eyebrow}`,
+    "flex min-w-0 flex-col items-start justify-center gap-1 rounded-md px-4 py-3 text-left transition-colors hover:bg-secondary focus-visible:bg-secondary [--focus-offset:-3px] aria-expanded:bg-secondary aria-expanded:shadow-[inset_0_-2px_0_var(--gold-dark)]",
+  segmentLabel: `flex items-center gap-1.5 ${label}`,
   segmentLabelIcon: "hidden",
   segmentValueRow: "flex max-w-full items-baseline gap-2",
-  segmentValueEmpty: "truncate text-[1.05rem] text-muted-foreground",
-  segmentValueFilled: "truncate text-[1.05rem] font-medium",
+  segmentValueEmpty: "truncate text-sm text-muted-foreground",
+  segmentValueFilled: "truncate text-sm font-medium text-foreground",
   segmentBadge:
-    "h-auto shrink-0 rounded-none border-0 bg-transparent p-0 text-xs font-semibold tracking-wide text-primary",
+    "h-auto shrink-0 rounded-none border-0 bg-transparent p-0 text-xs font-semibold text-gold-dark",
   segmentPopover:
-    "w-[26rem] rounded-none border border-foreground/15 bg-popover p-6 text-base shadow-[0_24px_48px_-28px_oklch(0.3_0.05_60/0.35)] ring-0 [&_input]:h-10 [&_input]:text-base [&_label]:text-sm [&_textarea]:text-base",
+    "w-[26rem] rounded-xl border border-border bg-popover p-6 text-sm shadow-surface ring-0 [&_input]:h-10 [&_input]:text-base [&_label]:text-sm [&_textarea]:text-base",
 
   // FieldLabel
   fieldLabelRow: "flex items-baseline justify-between gap-2",
-  fieldLabelHint: "text-sm text-muted-foreground",
+  fieldLabelHint: "text-xs text-muted-foreground",
 
   // Stepper
   stepperRow: "flex items-center justify-between",
-  stepperLabel: "text-base",
+  stepperLabel: "text-sm",
   stepperControls: "flex items-center gap-3",
-  stepperValue: "w-8 text-center font-heading text-xl tabular-nums",
+  stepperValue: "w-8 text-center text-base font-semibold tabular-nums",
 
   // ToggleGroup shared
   selectedItem:
-    "h-9 text-sm transition-colors duration-300 ease-out-quint data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:hover:bg-primary/90 aria-pressed:bg-primary aria-pressed:text-primary-foreground",
+    "h-auto min-h-9 min-w-0 bg-card py-1 text-center text-sm leading-tight whitespace-normal text-foreground transition-colors data-[state=on]:bg-secondary data-[state=on]:shadow-[inset_0_-2px_0_var(--gold-dark)] aria-pressed:bg-secondary",
 
   // LocationFields
-  locationOpenHint: "border-l-2 border-primary bg-warm px-4 py-3 text-base text-foreground/80",
+  locationOpenHint: "rounded-md border-l-2 border-gold bg-secondary px-4 py-3 text-sm text-foreground",
   locationInputCol: "flex flex-col gap-1.5",
   locationGrid: "grid grid-cols-2 gap-4",
   originInput: "font-mono uppercase",
@@ -41,11 +37,11 @@ export const styles = {
   // DateFields
   dateFieldsWrap: "flex flex-col",
   flexiblePanel:
-    "flex flex-col gap-4 border-t border-border bg-warm/70 p-5 animate-in fade-in slide-in-from-top-1 duration-500 ease-out-quint",
-  flexibleHint: "text-base text-foreground/80",
+    "flex flex-col gap-4 border-t border-border bg-secondary p-4",
+  flexibleHint: "text-sm text-foreground",
   flexibleSliderWrap: "flex flex-col gap-3",
   weekendRow: "flex items-center justify-between gap-3",
-  weekendLabel: "text-base font-normal",
+  weekendLabel: "text-sm font-normal",
 
   // PartyFields
   partyWrap: "flex flex-col gap-4",
@@ -68,42 +64,42 @@ export const styles = {
   tagItem: "capitalize",
   freeTextCol: "flex flex-col gap-1.5",
 
-  // IntentBar: one band, sections split by rules, no glass or blur.
-  bar: "z-20 flex flex-col border-b border-foreground/15 bg-background",
+  // Intent bar
+  bar: "z-20 flex flex-col border-b border-border bg-background",
   form: "flex flex-wrap items-stretch border-b border-border lg:flex-nowrap",
   brand: "flex shrink-0 items-center px-4 py-3 sm:px-6 sm:pr-5 lg:border-r lg:border-border",
   brandIcon: "hidden",
   brandText:
-    "font-heading text-[1.6rem] leading-none font-medium tracking-[-0.025em] whitespace-nowrap",
+    "text-xl leading-tight font-semibold whitespace-nowrap text-foreground",
   segmentsBar:
     "order-last flex w-full min-w-0 items-stretch overflow-x-auto border-t border-border [scrollbar-width:none] *:shrink-0 lg:order-none lg:w-auto lg:flex-1 lg:border-t-0 lg:*:shrink",
   segmentSeparator: "h-auto bg-border",
   submitButton:
-    "sticky right-0 ml-auto h-auto shrink-0 rounded-none px-6 text-base font-semibold tracking-wide transition-colors duration-300 ease-out-quint",
+    "sticky right-0 my-2 mr-3 ml-auto h-10 shrink-0 self-center rounded-full px-4 text-sm font-semibold transition-colors",
   controlsRow: "ml-auto flex shrink-0 items-center gap-3 px-3 sm:px-4 lg:ml-0 lg:border-l lg:border-border",
-  copilotToggle: "relative rounded-none",
-  copilotDot: "absolute top-1.5 right-1.5 size-1.5 bg-primary",
-  chipsRow: "flex min-h-11 flex-wrap items-center gap-x-8 gap-y-1 px-4 py-2 sm:px-6",
+  copilotToggle: "relative rounded-full",
+  copilotDot: "absolute top-1.5 right-1.5 size-1.5 rounded-full bg-gold-dark",
+  chipsRow: "flex min-h-11 flex-wrap items-center gap-x-8 gap-y-2 bg-secondary px-4 py-2 sm:px-6",
   chipList:
-    "flex min-w-0 flex-1 flex-wrap items-center gap-y-0 [&>li:not(:last-child)]:after:mx-2.5 [&>li:not(:last-child)]:after:text-warm-strong [&>li:not(:last-child)]:after:content-['/']",
-  chipError: "text-base text-destructive",
+    "flex min-w-0 flex-1 flex-wrap items-center gap-y-0 [&>li:not(:last-child)]:after:mx-2 [&>li:not(:last-child)]:after:text-muted-foreground [&>li:not(:last-child)]:after:content-['/']",
+  chipError: "text-sm text-destructive",
   chipBadge:
-    "h-6 max-w-80 gap-1 rounded-none border-0 bg-transparent p-0 text-[0.95rem] font-normal text-foreground/85",
+    "h-6 max-w-80 gap-1 rounded-none border-0 bg-transparent p-0 text-sm font-normal text-foreground",
   chipIcon: "hidden",
   chipLabel: "truncate",
   chipRemoveBtn:
-    "p-0.5 text-muted-foreground/60 transition-colors duration-300 ease-out-quint hover:text-primary",
+    "rounded-sm p-0.5 text-muted-foreground transition-colors hover:text-primary [--focus-offset:-1px]",
   chipRemoveIcon: "size-3.5",
   chipSpacer: "hidden",
   presetsRow:
-    "flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 lg:shrink-0 [&_button]:h-8 [&_button]:rounded-none [&_button]:border-0 [&_button]:bg-transparent [&_button]:px-0 [&_button]:text-[0.95rem] [&_button]:font-medium [&_button]:underline [&_button]:decoration-warm-strong [&_button]:decoration-2 [&_button]:underline-offset-[6px] [&_button]:transition-colors [&_button]:duration-300 [&_button:hover]:bg-transparent [&_button:hover]:decoration-primary [&_svg]:hidden",
-  presetsLabel: eyebrow,
+    "flex min-w-0 flex-wrap items-center gap-2 lg:shrink-0 [&_button]:h-8 [&_button]:px-3 [&_button]:text-xs [&_svg]:hidden",
+  presetsLabel: label,
 } as const;
 
 // ModeBadge (sits in the intent bar's controls)
 export const modeBadge = {
-  badge: `h-auto gap-2 rounded-none border-0 bg-transparent px-0 ${eyebrow}`,
-  dot: "size-1.5",
-  dotMock: "bg-primary",
-  dotLive: "bg-[oklch(0.62_0.08_145)]",
+  badge: `h-auto gap-2 rounded-none border-0 bg-transparent px-0 ${label}`,
+  dot: "size-1.5 rounded-full",
+  dotMock: "bg-muted-foreground",
+  dotLive: "bg-success",
 } as const;

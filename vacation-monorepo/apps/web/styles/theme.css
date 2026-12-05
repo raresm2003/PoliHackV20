@@ -1,36 +1,48 @@
-/* Warm, low-saturation palette: white fading into a soft yellow-orange.
-   Paste over the :root block in your styles.css (keep your @theme inline mapping).
-   Add the two extra tokens to @theme inline:
-     --color-warm: var(--warm);
-     --color-warm-strong: var(--warm-strong);  */
 :root {
-  --radius: 0.25rem;
-  --background: oklch(0.992 0.006 85);
-  --foreground: oklch(0.24 0.02 55);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.24 0.02 55);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.24 0.02 55);
-  --primary: oklch(0.62 0.12 58);          /* muted amber-orange */
-  --primary-foreground: oklch(0.99 0.005 85);
-  --secondary: oklch(0.965 0.025 80);
-  --secondary-foreground: oklch(0.3 0.03 55);
-  --muted: oklch(0.97 0.018 82);
-  --muted-foreground: oklch(0.5 0.025 60);
-  --accent: oklch(0.95 0.04 78);
-  --accent-foreground: oklch(0.3 0.04 55);
-  --destructive: oklch(0.55 0.15 30);
-  --destructive-foreground: oklch(0.99 0 0);
-  --border: oklch(0.9 0.025 78);
-  --input: oklch(0.9 0.025 78);
-  --ring: oklch(0.7 0.1 65);
-  --warm: oklch(0.96 0.045 80);            /* fade end, used in gradients */
-  --warm-strong: oklch(0.9 0.08 72);
-}
+  --background: #FFFFFF;
+  --surface: #FFFFFF;
+  --secondary-surface: #F7F8FA;
+  --primary: #010C2B;
+  --primary-hover: #253454;
+  --primary-foreground: #FFFFFF;
+  --foreground: #010C2B;
+  --muted-foreground: #62687A;
+  --border: #DFE0E4;
+  --gold-accent: #D7A632;
+  --gold-light: #F5CF70;
+  --gold-dark: #856009;
+  --dark-surface: #010C2B;
 
-/* Page background: white at the top fading to warm cream. */
-body {
-  background-image: linear-gradient(180deg, var(--background) 0%, var(--warm) 100%);
-  background-attachment: fixed;
-  font-size: 1.0625rem;
+  --card: var(--surface);
+  --card-foreground: var(--foreground);
+  --popover: var(--surface);
+  --popover-foreground: var(--foreground);
+  --secondary: var(--secondary-surface);
+  --secondary-foreground: var(--foreground);
+  --muted: var(--secondary-surface);
+  --accent: var(--secondary-surface);
+  --accent-foreground: var(--foreground);
+  --input: var(--border);
+  --ring: var(--gold-dark);
+  --destructive: oklch(0.55 0.15 30);
+  --destructive-on-dark: #FFB4AB;
+  --success: #26724C;
+
+  --sidebar: var(--surface);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--secondary-surface);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+
+  --chart-1: var(--primary);
+  --chart-2: var(--gold-accent);
+  --chart-3: var(--primary-hover);
+  --chart-4: var(--muted-foreground);
+  --chart-5: var(--gold-dark);
+
+  --radius: 12px;
+  --surface-shadow: 0 4px 16px rgba(1, 12, 43, 0.06);
 }
