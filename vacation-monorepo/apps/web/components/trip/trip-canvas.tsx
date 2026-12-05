@@ -13,6 +13,7 @@ import { Separator } from "@/components/ui/separator";
 import type { SlotKey, StatusStep, TripWorkspaceApi } from "@/hooks/use-trip-workspace";
 import { formatDateRange, formatMoney, nightsBetween } from "@/lib/workspace-ops";
 import { cn } from "@/lib/utils";
+import { tripCanvas as styles } from "@/styles/trip.styles";
 
 function BudgetSummary({ workspace }: { workspace: TripWorkspaceState }) {
   const { pricing, intent } = workspace;
@@ -23,40 +24,40 @@ function BudgetSummary({ workspace }: { workspace: TripWorkspaceState }) {
 
   return (
     <Card>
-      <CardContent className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-baseline justify-between gap-4">
-          <div className="flex items-baseline gap-6 text-sm text-muted-foreground">
-            <span>Flights <b className="text-foreground tabular-nums">{money(pricing.flightsTotal)}</b></span>
-            <span>Stay <b className="text-foreground tabular-nums">{money(pricing.stayTotal)}</b></span>
-            <span>Activities <b className="text-foreground tabular-nums">{money(pricing.activitiesTotal)}</b></span>
+      <CardContent className={styles.budgetContent}>
+        <div className={styles.budgetTop}>
+          <div className={styles.budgetBreakdown}>
+            <span>Flights <b className={styles.budgetValue}>{money(pricing.flightsTotal)}</b></span>
+            <span>Stay <b className={styles.budgetValue}>{money(pricing.stayTotal)}</b></span>
+            <span>Activities <b className={styles.budgetValue}>{money(pricing.activitiesTotal)}</b></span>
           </div>
-          <div className="flex items-baseline gap-3">
+          <div className={styles.budgetTotalWrap}>
             {pricing.remainingBudget !== undefined && (
-              <span className={cn("text-sm", pricing.remainingBudget < 0 ? "text-destructive" : "text-muted-foreground")}>
+              <span className={cn(styles.budgetRemaining, pricing.remainingBudget < 0 ? styles.budgetRemainingOver : styles.budgetRemainingUnder)}>
                 {pricing.remainingBudget < 0
                   ? `${money(-pricing.remainingBudget)} over target`
                   : `${money(pricing.remainingBudget)} under target`}
               </span>
             )}
-            <span className="text-2xl font-semibold tabular-nums" data-testid="grand-total">
+            <span className={styles.budgetTotal} data-testid="grand-total">
               {money(pricing.grandTotal)}
             </span>
           </div>
         </div>
 
-        <div className="relative h-2 rounded-full bg-muted">
+        <div className={styles.budgetBar}>
           <div
-            className={cn("h-full rounded-full transition-[width]", pricing.withinHardMax ? "bg-primary" : "bg-destructive")}
+            className={pricing.withinHardMax ? styles.budgetBarFillOk : styles.budgetBarFillOver}
             style={{ width: pct(pricing.grandTotal) }}
           />
           {target !== undefined && (
-            <span className="absolute -top-1 h-4 w-0.5 rounded bg-foreground/60" style={{ left: pct(target) }} />
+            <span className={styles.budgetTargetMark} style={{ left: pct(target) }} />
           )}
         </div>
-        <div className="flex justify-between text-xs text-muted-foreground">
+        <div className={styles.budgetFooter}>
           <span>{target !== undefined ? `Target ${money(target)}` : "No target"}</span>
           {hardMax !== undefined && (
-            <span className={cn(!pricing.withinHardMax && "font-medium text-destructive")}>
+            <span className={cn(!pricing.withinHardMax && styles.budgetHardMaxOver)}>
               {pricing.withinHardMax ? "Hard max" : "Over hard max"} {money(hardMax)}
             </span>
           )}
@@ -68,24 +69,24 @@ function BudgetSummary({ workspace }: { workspace: TripWorkspaceState }) {
 
 function SearchProgress({ steps }: { steps: StatusStep[] }) {
   return (
-    <Card className="mx-auto mt-16 w-full max-w-md">
+    <Card className={styles.searchCard}>
       <CardHeader>
         <CardTitle>Planning your trip</CardTitle>
         <CardDescription>Checking every date in your window.</CardDescription>
       </CardHeader>
       <CardContent>
-        <ol className="flex flex-col gap-3">
+        <ol className={styles.searchList}>
           {steps.map((step) => (
             <li
               key={step.id}
-              className={cn("flex items-center gap-2.5 text-sm", step.status === "pending" && "text-muted-foreground")}
+              className={cn(styles.searchStep, step.status === "pending" && styles.searchStepPending)}
             >
               {step.status === "done" ? (
-                <CircleCheck className="size-4 text-primary" />
+                <CircleCheck className={styles.searchStepDoneIcon} />
               ) : step.status === "running" ? (
-                <LoaderCircle className="size-4 animate-spin" />
+                <LoaderCircle className={styles.searchStepRunningIcon} />
               ) : (
-                <Circle className="size-4" />
+                <Circle className={styles.searchStepPendingIcon} />
               )}
               {step.label}
             </li>
@@ -98,10 +99,10 @@ function SearchProgress({ steps }: { steps: StatusStep[] }) {
 
 function EmptyState() {
   return (
-    <div className="mx-auto mt-24 flex max-w-sm flex-col items-center gap-2 text-center">
-      <Sun className="size-8 text-primary" />
-      <h2 className="font-heading text-lg font-semibold">Where should we go?</h2>
-      <p className="text-sm text-muted-foreground">
+    <div className={styles.empty}>
+      <Sun className={styles.emptyIcon} />
+      <h2 className={styles.emptyHeading}>Where should we go?</h2>
+      <p className={styles.emptyText}>
         Describe the trip in the bar above and press <b>Find Best Trip</b>. You&apos;ll get the best pick plus three
         trade-offs for every part of it.
       </p>
@@ -111,7 +112,7 @@ function EmptyState() {
 
 function Shell({ children }: { children: ReactNode }) {
   return (
-    <main className="@container min-h-0 min-w-0 flex-1 overflow-y-auto bg-muted/30 px-4 py-5 sm:px-6">{children}</main>
+    <main className={styles.shell}>{children}</main>
   );
 }
 
@@ -164,43 +165,39 @@ export function TripCanvas({
 
   return (
     <Shell>
-      <div className="mx-auto flex max-w-6xl flex-col gap-5">
-        <header aria-label="Trip summary" className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex flex-col gap-1">
-            <h1 className="font-heading text-2xl font-semibold">
+      <div className={styles.canvasWrap}>
+        <header aria-label="Trip summary" className={styles.header}>
+          <div className={styles.headerLeft}>
+            <h1 className={styles.heading}>
               {slots.flight.selected.destinationIata} · {formatDateRange(selectedDates.start, selectedDates.end)}
-              <span className="ml-2 text-base font-normal text-muted-foreground">{nights} nights</span>
+              <span className={styles.headingNights}>{nights} nights</span>
             </h1>
-            <p className="max-w-2xl text-sm text-muted-foreground">{workspace.windowRationale}</p>
+            <p className={styles.rationale}>{workspace.windowRationale}</p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="outline" className="h-auto gap-1.5 px-2.5 py-1 text-sm" title={DATA_SOURCE[workspace.dataSource].hint}>
-              <Database className="size-4" />
+          <div className={styles.headerBadges}>
+            <Badge variant="outline" className={styles.dataBadge} title={DATA_SOURCE[workspace.dataSource].hint}>
+              <Database className={styles.dataBadgeIcon} />
               {DATA_SOURCE[workspace.dataSource].label}
             </Badge>
-            <Badge variant="secondary" className="h-auto gap-1.5 px-2.5 py-1 text-sm">
-              <WeatherIcon className="size-4" />
+            <Badge variant="secondary" className={styles.weatherBadge}>
+              <WeatherIcon className={styles.weatherBadgeIcon} />
               {weatherSummary.avgTempC}°C · {weatherSummary.rainChancePct}% rain
             </Badge>
           </div>
         </header>
 
         {resyncNotice && (
-          <div
-            role="status"
-            className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-sm"
-          >
+          <div role="status" className={styles.resyncNotice}>
             {busy ? (
-              <LoaderCircle className="size-4 shrink-0 animate-spin text-amber-600" />
+              <LoaderCircle className={styles.resyncNoticeIcon} />
             ) : (
-              <Info className="size-4 shrink-0 text-amber-600" />
+              <Info className={styles.resyncNoticeDoneIcon} />
             )}
             {resyncNotice}
           </div>
         )}
 
-        {/* Sized by the canvas, not the viewport: the copilot rail takes 380px when open. */}
-        <div className="grid grid-cols-1 items-start gap-5 @2xl:grid-cols-2 @4xl:grid-cols-3">
+        <div className={styles.grid}>
           {SLOT_CARDS.map(({ slot, Card: SlotCardComponent }) => (
             <SlotCardComponent
               key={slot}
@@ -216,7 +213,7 @@ export function TripCanvas({
 
         <Separator />
         <BudgetSummary workspace={workspace} />
-        <p className="text-xs text-muted-foreground">
+        <p className={styles.verifiedText}>
           {workspace.dataSource === "mock" ? "Mock data" : "Sandbox prices"} · last verified{" "}
           {new Date(pricing.lastVerifiedAt).toLocaleString("en-US", {
             timeZone: "UTC",

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { formatDelta, formatMoney, tradeoffDescription } from "@/lib/workspace-ops";
 import { cn } from "@/lib/utils";
+import { archetype as archetypeStyles, swapTray as styles } from "@/styles/trip.styles";
 
 /** One alternative as the tray shows it, whatever the slot's option type. */
 export interface TrayAlternative {
@@ -25,15 +26,15 @@ export interface TrayAlternative {
 export const ARCHETYPES: Record<TradeoffArchetype, { label: string; className: string }> = {
   value: {
     label: "Value Pick",
-    className: "bg-emerald-500/12 text-emerald-700 dark:text-emerald-400",
+    className: archetypeStyles.value,
   },
   comfort: {
     label: "Comfort Upgrade",
-    className: "bg-violet-500/12 text-violet-700 dark:text-violet-400",
+    className: archetypeStyles.comfort,
   },
   wildcard: {
     label: "Wildcard",
-    className: "bg-amber-500/15 text-amber-700 dark:text-amber-400",
+    className: archetypeStyles.wildcard,
   },
 };
 
@@ -69,36 +70,36 @@ export function SwapTray({
   const blockedReason = locked ? "Unlock slot to swap" : busy ? "Wait for the re-sync to finish" : null;
 
   return (
-    <div className="border-t">
+    <div className={styles.root}>
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
         aria-controls={panelId}
-        className="flex w-full items-center justify-between px-4 py-2.5 text-sm font-medium transition-colors hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none"
+        className={styles.trigger}
       >
-        <span className="flex items-center gap-1.5">
-          <ArrowLeftRight className="size-3.5 text-muted-foreground" />
+        <span className={styles.triggerLabel}>
+          <ArrowLeftRight className={styles.triggerIcon} />
           Compare {count} alternative{count === 1 ? "" : "s"}
         </span>
-        <ChevronDown className={cn("size-4 text-muted-foreground transition-transform", open && "rotate-180")} />
+        <ChevronDown className={cn(styles.chevron, open && styles.chevronOpen)} />
       </button>
 
       {open && (
-        <ul id={panelId} className="flex flex-col gap-2 px-3 pb-3 animate-in fade-in slide-in-from-top-1">
+        <ul id={panelId} className={styles.list}>
           {alternatives.map((alt) => {
             const archetype = ARCHETYPES[alt.archetype];
             const overCap = exceedsHardMax(workspace, alt.priceDelta);
             return (
-              <li key={alt.id} className="flex flex-col gap-2 rounded-lg border bg-background p-3">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Badge className={cn("font-semibold", archetype.className)}>{archetype.label}</Badge>
+              <li key={alt.id} className={styles.item}>
+                <div className={styles.badges}>
+                  <Badge className={cn(styles.archetypeBadge, archetype.className)}>{archetype.label}</Badge>
                   <Badge
                     variant="outline"
                     className={cn(
-                      "tabular-nums",
-                      alt.priceDelta < 0 && "border-emerald-500/30 text-emerald-700 dark:text-emerald-400",
-                      alt.priceDelta > 0 && "border-foreground/20"
+                      styles.deltaBadge,
+                      alt.priceDelta < 0 && styles.deltaNegative,
+                      alt.priceDelta > 0 && styles.deltaPositive
                     )}
                     aria-label={`Price change ${formatDelta(alt.priceDelta, currency)}`}
                   >
@@ -111,35 +112,34 @@ export function SwapTray({
                     </Badge>
                   )}
                   {alt.changesDates && (
-                    <Badge className="bg-sky-500/12 text-sky-700 dark:text-sky-400">
+                    <Badge className={styles.datesBadge}>
                       <CalendarClock />
                       Different dates · re-syncs hotel
                     </Badge>
                   )}
                 </div>
 
-                <span className="w-fit max-w-full rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium">
+                <span className={styles.tradeoffPill}>
                   {tradeoffDescription(alt.tradeoffLabel)}
                 </span>
 
-                <div className="flex items-end justify-between gap-3">
-                  <div className="flex min-w-0 flex-col">
-                    <span className="truncate text-sm font-medium">{alt.title}</span>
-                    <span className="truncate text-xs text-muted-foreground">{alt.detail}</span>
+                <div className={styles.detailRow}>
+                  <div className={styles.detailText}>
+                    <span className={styles.detailTitle}>{alt.title}</span>
+                    <span className={styles.detailSub}>{alt.detail}</span>
                   </div>
-                  <span className="shrink-0 text-sm font-semibold tabular-nums">{formatMoney(alt.price, currency)}</span>
+                  <span className={styles.detailPrice}>{formatMoney(alt.price, currency)}</span>
                 </div>
 
                 {blockedReason ? (
                   <Tooltip>
                     <TooltipTrigger asChild>
-                      {/* Disabled buttons get no pointer events, so the span carries the tooltip. */}
-                      <span tabIndex={0} className="w-full rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+                      <span tabIndex={0} className={styles.disabledWrap}>
                         <Button
                           size="sm"
                           variant="secondary"
                           disabled
-                          className="w-full"
+                          className={styles.swapButton}
                           aria-label={`Swap ${slotName} to ${alt.title}`}
                         >
                           Swap to this
@@ -152,7 +152,7 @@ export function SwapTray({
                   <Button
                     size="sm"
                     variant="secondary"
-                    className="w-full"
+                    className={styles.swapButton}
                     onClick={() => onSwap(alt.id)}
                     aria-label={`Swap ${slotName} to ${alt.title}`}
                   >

@@ -52,12 +52,11 @@ import {
 } from "@/lib/intent-draft";
 import { formatMoney } from "@/lib/workspace-ops";
 import { cn } from "@/lib/utils";
+import { styles } from "@/styles/intent-bar.styles";
 
 type UpdateDraft = (patch: Partial<IntentDraft>) => void;
 
-/** Make the chosen option in a toggle group obvious (the preset only tints it). */
-const SELECTED_ITEM =
-  "data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:hover:bg-primary/90 aria-pressed:bg-primary aria-pressed:text-primary-foreground";
+const SELECTED_ITEM = styles.selectedItem;
 
 const toIso = (date: Date) => format(date, "yyyy-MM-dd");
 const shortDay = (iso: string) => format(parseISO(iso), "MMM d");
@@ -91,24 +90,21 @@ function Segment({
       <PopoverTrigger asChild>
         <button
           type="button"
-          className={cn(
-            "flex min-w-0 flex-col items-start gap-0.5 rounded-lg px-3 py-1.5 text-left transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-expanded:bg-muted",
-            className
-          )}
+          className={cn(styles.segmentTrigger, className)}
         >
-          <span className="flex items-center gap-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-            <Icon className="size-3" />
+          <span className={styles.segmentLabel}>
+            <Icon className={styles.segmentLabelIcon} />
             {label}
           </span>
-          <span className="flex max-w-full items-center gap-1.5">
-            <span className={cn("truncate text-sm", empty ? "text-muted-foreground" : "font-medium")}>{value}</span>
+          <span className={styles.segmentValueRow}>
+            <span className={empty ? styles.segmentValueEmpty : styles.segmentValueFilled}>{value}</span>
             {badge && (
-              <Badge className="shrink-0 bg-primary/10 px-1.5 text-[10px] text-primary">{badge}</Badge>
+              <Badge className={styles.segmentBadge}>{badge}</Badge>
             )}
           </span>
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" className={cn("w-80", contentClassName)}>
+      <PopoverContent align="start" className={cn(styles.segmentPopover, contentClassName)}>
         {children}
       </PopoverContent>
     </Popover>
@@ -117,11 +113,11 @@ function Segment({
 
 function FieldLabel({ htmlFor, children, hint }: { htmlFor?: string; children: ReactNode; hint?: ReactNode }) {
   return (
-    <div className="flex items-baseline justify-between gap-2">
+    <div className={styles.fieldLabelRow}>
       <Label htmlFor={htmlFor} className="text-xs">
         {children}
       </Label>
-      {hint && <span className="text-[11px] text-muted-foreground">{hint}</span>}
+      {hint && <span className={styles.fieldLabelHint}>{hint}</span>}
     </div>
   );
 }
@@ -140,9 +136,9 @@ function Stepper({
   onChange: (value: number) => void;
 }) {
   return (
-    <div className="flex items-center justify-between">
-      <span className="text-sm">{label}</span>
-      <div className="flex items-center gap-2">
+    <div className={styles.stepperRow}>
+      <span className={styles.stepperLabel}>{label}</span>
+      <div className={styles.stepperControls}>
         <Button
           type="button"
           variant="outline"
@@ -153,7 +149,7 @@ function Stepper({
         >
           <Minus />
         </Button>
-        <span className="w-5 text-center text-sm tabular-nums" aria-live="polite">
+        <span className={styles.stepperValue} aria-live="polite">
           {value}
         </span>
         <Button
@@ -205,11 +201,11 @@ function LocationFields({ draft, update }: { draft: IntentDraft; update: UpdateD
       </ToggleGroup>
 
       {draft.locationMode === "open" ? (
-        <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
+        <p className={styles.locationOpenHint}>
           We&apos;ll pick the destination that best fits your dates, budget and activities.
         </p>
       ) : (
-        <div className="flex flex-col gap-1.5">
+        <div className={styles.locationInputCol}>
           <FieldLabel htmlFor={`${id}-q`}>{mode.value === "exact" ? "Destination" : "Describe the vibe"}</FieldLabel>
           <Input
             id={`${id}-q`}
@@ -221,8 +217,8 @@ function LocationFields({ draft, update }: { draft: IntentDraft; update: UpdateD
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-3">
-        <div className="flex flex-col gap-1.5">
+      <div className={styles.locationGrid}>
+        <div className={styles.locationInputCol}>
           <FieldLabel htmlFor={`${id}-from`} hint={originInvalid ? "3 letters" : undefined}>
             From (airport)
           </FieldLabel>
@@ -233,10 +229,10 @@ function LocationFields({ draft, update }: { draft: IntentDraft; update: UpdateD
             placeholder="OTP"
             maxLength={3}
             aria-invalid={originInvalid}
-            className="font-mono uppercase"
+            className={styles.originInput}
           />
         </div>
-        <div className="flex flex-col gap-1.5">
+        <div className={styles.locationInputCol}>
           <FieldLabel htmlFor={`${id}-hours`}>Max flight (h)</FieldLabel>
           <Input
             id={`${id}-hours`}
@@ -265,7 +261,7 @@ function DateFields({ draft, update }: { draft: IntentDraft; update: UpdateDraft
     : undefined;
 
   return (
-    <div className="flex flex-col">
+    <div className={styles.dateFieldsWrap}>
       <Calendar
         mode="range"
         numberOfMonths={2}
@@ -281,8 +277,8 @@ function DateFields({ draft, update }: { draft: IntentDraft; update: UpdateDraft
       />
 
       {flexible && days !== null && (
-        <div className="flex flex-col gap-3 border-t border-primary/20 bg-primary/5 p-3 animate-in fade-in slide-in-from-top-1">
-          <p className="text-xs text-muted-foreground">
+        <div className={styles.flexiblePanel}>
+          <p className={styles.flexibleHint}>
             That&apos;s a <b className="text-foreground">{days}-day</b> range. Use all of it, or let us find the best
             shorter trip inside it?
           </p>
@@ -305,7 +301,7 @@ function DateFields({ draft, update }: { draft: IntentDraft; update: UpdateDraft
 
           {mode === "window" && (
             <>
-              <div className="flex flex-col gap-2">
+              <div className={styles.flexibleSliderWrap}>
                 <FieldLabel hint={`up to ${maxTripLength(draft)}`}>
                   Trip length · {minLength === maxLength ? `${minLength} days` : `${minLength}–${maxLength} days`}
                 </FieldLabel>
@@ -318,8 +314,8 @@ function DateFields({ draft, update }: { draft: IntentDraft; update: UpdateDraft
                   aria-label="Trip length in days"
                 />
               </div>
-              <div className="flex items-center justify-between gap-3">
-                <Label htmlFor={`${id}-weekends`} className="text-sm font-normal">
+              <div className={styles.weekendRow}>
+                <Label htmlFor={`${id}-weekends`} className={styles.weekendLabel}>
                   Prefer trips that include a weekend
                 </Label>
                 <Switch
@@ -342,13 +338,13 @@ function PartyFields({ draft, update }: { draft: IntentDraft; update: UpdateDraf
     update({ childAges: Array.from({ length: count }, (_, i) => draft.childAges[i] ?? "") });
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className={styles.partyWrap}>
       <Stepper label="Adults" value={draft.adults} min={1} max={9} onChange={(adults) => update({ adults })} />
       <Stepper label="Children" value={draft.childAges.length} min={0} max={6} onChange={setChildren} />
       {draft.childAges.length > 0 && (
-        <div className="flex flex-col gap-1.5">
+        <div className={styles.locationInputCol}>
           <FieldLabel hint="optional">Ages</FieldLabel>
-          <div className="grid grid-cols-6 gap-1.5">
+          <div className={styles.agesGrid}>
             {draft.childAges.map((age, i) => (
               <Input
                 key={i}
@@ -362,14 +358,14 @@ function PartyFields({ draft, update }: { draft: IntentDraft; update: UpdateDraf
                 }
                 placeholder="?"
                 aria-label={`Age of child ${i + 1}`}
-                className="px-1 text-center"
+                className={styles.ageInput}
               />
             ))}
           </div>
         </div>
       )}
       <Separator />
-      <div className="flex flex-col gap-1.5">
+      <div className={styles.notesWrap}>
         <FieldLabel htmlFor={`${id}-notes`}>Accessibility & notes</FieldLabel>
         <Textarea
           id={`${id}-notes`}
@@ -377,7 +373,7 @@ function PartyFields({ draft, update }: { draft: IntentDraft; update: UpdateDraf
           onChange={(e) => update({ notes: e.target.value })}
           placeholder="Step-free access, ground-floor room, travelling with a dog…"
           rows={2}
-          className="resize-none"
+          className={styles.notesTextarea}
         />
       </div>
     </div>
@@ -395,9 +391,9 @@ function BudgetFields({ draft, update }: { draft: IntentDraft; update: UpdateDra
   const swapped = budgetFieldsSwapped(draft);
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="grid grid-cols-2 gap-3">
-        <div className="flex flex-col gap-1.5">
+    <div className={styles.budgetWrap}>
+      <div className={styles.budgetGrid}>
+        <div className={styles.budgetCol}>
           <FieldLabel htmlFor={`${id}-target`}>Target ({draft.currency})</FieldLabel>
           <Input
             id={`${id}-target`}
@@ -410,7 +406,7 @@ function BudgetFields({ draft, update }: { draft: IntentDraft; update: UpdateDra
             placeholder="Any"
           />
         </div>
-        <div className="flex flex-col gap-1.5">
+        <div className={styles.budgetCol}>
           <FieldLabel htmlFor={`${id}-max`}>Hard max ({draft.currency})</FieldLabel>
           <Input
             id={`${id}-max`}
@@ -425,11 +421,11 @@ function BudgetFields({ draft, update }: { draft: IntentDraft; update: UpdateDra
         </div>
       </div>
       {swapped && (
-        <p className="text-xs text-muted-foreground">
+        <p className={styles.swappedHint}>
           The cap is below the target, so we&apos;ll use the higher number as the cap.
         </p>
       )}
-      <div className="flex flex-col gap-1.5">
+      <div className={styles.priorityCol}>
         <FieldLabel>Priority</FieldLabel>
         <ToggleGroup
           type="single"
@@ -457,8 +453,8 @@ function ActivityFields({ draft, update }: { draft: IntentDraft; update: UpdateD
   const tags = [...new Set([...QUICK_TAGS, ...draft.tags])];
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-col gap-1.5">
+    <div className={styles.activityWrap}>
+      <div className={styles.tagsCol}>
         <FieldLabel>Quick tags</FieldLabel>
         <ToggleGroup
           type="multiple"
@@ -466,16 +462,16 @@ function ActivityFields({ draft, update }: { draft: IntentDraft; update: UpdateD
           size="sm"
           value={draft.tags}
           onValueChange={(value) => update({ tags: value })}
-          className="flex-wrap justify-start"
+          className={styles.tagsGroup}
         >
           {tags.map((tag) => (
-            <ToggleGroupItem key={tag} value={tag} className={cn("capitalize", SELECTED_ITEM)}>
+            <ToggleGroupItem key={tag} value={tag} className={cn(styles.tagItem, SELECTED_ITEM)}>
               {tag}
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
       </div>
-      <div className="flex flex-col gap-1.5">
+      <div className={styles.freeTextCol}>
         <FieldLabel htmlFor={`${id}-free`}>Anything else?</FieldLabel>
         <Input
           id={`${id}-free`}
@@ -591,19 +587,18 @@ export function IntentBar({
   }
 
   return (
-    <header className="flex flex-col gap-2 border-b bg-background px-5 pt-3 pb-2.5">
-      <form onSubmit={handleSubmit} className="flex flex-wrap items-center gap-x-3 gap-y-2 lg:flex-nowrap">
-        <div className="flex shrink-0 items-center gap-2 pr-1">
-          <Sparkles className="size-5 text-primary" />
-          <span className="font-heading text-base font-semibold">Trip Workspace</span>
+    <header className={styles.bar}>
+      <form onSubmit={handleSubmit} className={styles.form}>
+        <div className={styles.brand}>
+          <Sparkles className={styles.brandIcon} />
+          <span className={styles.brandText}>Trip Workspace</span>
         </div>
 
-        {/* Below lg the segments get their own row and scroll sideways. */}
-        <div className="order-last flex w-full min-w-0 items-center overflow-x-auto rounded-xl border bg-background p-1 shadow-xs [scrollbar-width:none] *:shrink-0 lg:order-none lg:w-auto lg:flex-1 lg:*:shrink">
+        <div className={styles.segmentsBar}>
           <Segment icon={MapPin} label="Where" value={summary.location} empty={summary.location === "Anywhere"} className="max-w-56 min-w-32">
             <LocationFields draft={draft} update={update} />
           </Segment>
-          <Separator orientation="vertical" className="h-8" />
+          <Separator orientation="vertical" className={styles.segmentSeparator} />
           <Segment
             icon={CalendarDays}
             label="When"
@@ -614,15 +609,15 @@ export function IntentBar({
           >
             <DateFields draft={draft} update={update} />
           </Segment>
-          <Separator orientation="vertical" className="h-8" />
+          <Separator orientation="vertical" className={styles.segmentSeparator} />
           <Segment icon={Users} label="Who" value={summary.party} empty={false}>
             <PartyFields draft={draft} update={update} />
           </Segment>
-          <Separator orientation="vertical" className="h-8" />
+          <Separator orientation="vertical" className={styles.segmentSeparator} />
           <Segment icon={Wallet} label="Budget" value={summary.budget} empty={summary.budgetEmpty}>
             <BudgetFields draft={draft} update={update} />
           </Segment>
-          <Separator orientation="vertical" className="h-8" />
+          <Separator orientation="vertical" className={styles.segmentSeparator} />
           <Segment
             icon={Ticket}
             label="Activities"
@@ -634,13 +629,13 @@ export function IntentBar({
             <ActivityFields draft={draft} update={update} />
           </Segment>
 
-          <Button type="submit" size="lg" disabled={isSearching || !built.ok} className="sticky right-0 ml-auto shrink-0">
+          <Button type="submit" size="lg" disabled={isSearching || !built.ok} className={styles.submitButton}>
             {isSearching ? <LoaderCircle className="animate-spin" /> : <Search />}
             {isSearching ? "Searching…" : "Find Best Trip"}
           </Button>
         </div>
 
-        <div className="ml-auto flex shrink-0 items-center gap-2 lg:ml-0">
+        <div className={styles.controlsRow}>
           <ModeBadge />
           <Tooltip>
             <TooltipTrigger asChild>
@@ -648,14 +643,14 @@ export function IntentBar({
                 type="button"
                 variant={copilotOpen ? "secondary" : "outline"}
                 size="icon"
-                className="relative"
+                className={styles.copilotToggle}
                 onClick={onToggleCopilot}
                 aria-pressed={copilotOpen}
                 aria-label={copilotOpen ? "Hide copilot" : "Show copilot"}
               >
                 {copilotOpen ? <PanelRightClose /> : <PanelRightOpen />}
                 {copilotBusy && !copilotOpen && (
-                  <span className="absolute -top-0.5 -right-0.5 size-2.5 animate-pulse rounded-full border-2 border-background bg-primary" />
+                  <span className={styles.copilotDot} />
                 )}
               </Button>
             </TooltipTrigger>
@@ -664,27 +659,27 @@ export function IntentBar({
         </div>
       </form>
 
-      <div className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1.5">
-        <ul className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5" aria-label="What the agent understands">
-          {!built.ok && <li className="text-sm text-destructive">{built.error}</li>}
+      <div className={styles.chipsRow}>
+        <ul className={styles.chipList} aria-label="What the agent understands">
+          {!built.ok && <li className={styles.chipError}>{built.error}</li>}
           {chips.map((chip) => {
             const Icon = CHIP_ICONS[chip.group];
             return (
               <li key={chip.id}>
-                <Badge variant="secondary" className="h-6 max-w-72 gap-1 pr-1 pl-2 font-normal">
-                  <Icon className="size-3 text-muted-foreground" />
-                  <span className="truncate">{chip.label}</span>
+                <Badge variant="secondary" className={styles.chipBadge}>
+                  <Icon className={styles.chipIcon} />
+                  <span className={styles.chipLabel}>{chip.label}</span>
                   {chip.removable ? (
                     <button
                       type="button"
                       onClick={() => setDraft((current) => removeConstraint(current, chip.id))}
-                      className="rounded-full p-0.5 text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
+                      className={styles.chipRemoveBtn}
                       aria-label={`Remove ${chip.label}`}
                     >
-                      <X className="size-3" />
+                      <X className={styles.chipRemoveIcon} />
                     </button>
                   ) : (
-                    <span className="w-1" />
+                    <span className={styles.chipSpacer} />
                   )}
                 </Badge>
               </li>
@@ -692,8 +687,8 @@ export function IntentBar({
           })}
         </ul>
 
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5 lg:shrink-0">
-          <span className="text-xs text-muted-foreground">Try:</span>
+        <div className={styles.presetsRow}>
+          <span className={styles.presetsLabel}>Try:</span>
           {DEMO_PRESETS.map((preset) => (
             <Button
               key={preset.id}

@@ -36,6 +36,7 @@ import type { RailMessage, SlotKey, StatusStep, TripWorkspaceApi } from "@/hooks
 import { USE_MOCK } from "@/lib/env";
 import { QUICK_ACTIONS, type RefinementKind } from "@/lib/mock-copilot";
 import { cn } from "@/lib/utils";
+import { styles } from "@/styles/copilot-rail.styles";
 
 // ---------------------------------------------------------------------------
 // Open/closed state: a docked rail on lg+ (open by default), a drawer below
@@ -103,23 +104,23 @@ function PinnedContext({ workspace }: { workspace: TripWorkspaceState | null }) 
     : [];
 
   return (
-    <section aria-label="Pinned context" className="flex flex-col gap-1.5 px-4 py-3">
-      <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Pinned context</h3>
+    <section aria-label="Pinned context" className={styles.pinnedSection}>
+      <h3 className={styles.pinnedHeading}>Pinned context</h3>
       {pinned.length === 0 ? (
-        <p className="text-xs text-muted-foreground">
+        <p className={styles.pinnedEmpty}>
           {workspace
             ? "Nothing pinned. Lock a card on the canvas and I'll keep it while I re-plan the rest."
             : "Plan a trip, then lock the cards you want me to keep."}
         </p>
       ) : (
-        <ul className="flex flex-wrap gap-1.5">
+        <ul className={styles.pinnedList}>
           {pinned.map((slot) => (
-            <li key={slot} className="animate-in duration-200 fade-in-0 zoom-in-95">
+            <li key={slot} className={styles.pinnedItem}>
               <Badge
-                className="h-auto gap-1 py-1 whitespace-normal"
+                className={styles.pinnedBadge}
                 title={workspace ? pinnedItemName(workspace, slot) : undefined}
               >
-                <Pin className="size-3" />
+                <Pin className={styles.pinnedIcon} />
                 Pinned: {SLOT_LABELS[slot]} · will stay untouched
               </Badge>
             </li>
@@ -136,17 +137,17 @@ function PinnedContext({ workspace }: { workspace: TripWorkspaceState | null }) 
 
 function StepIcon({ status }: { status: StatusStep["status"] }) {
   if (status === "done") {
-    return <CircleCheck className="size-4 text-emerald-600 animate-in duration-300 zoom-in-50" />;
+    return <CircleCheck className={styles.stepIconDone} />;
   }
   if (status === "running") {
     return (
-      <span className="relative flex size-4 items-center justify-center">
-        <span className="absolute inset-0 animate-ping rounded-full bg-primary/30" />
-        <LoaderCircle className="relative size-4 animate-spin text-primary" />
+      <span className={styles.stepIconRunningWrap}>
+        <span className={styles.stepIconRunningPing} />
+        <LoaderCircle className={styles.stepIconRunningSpinner} />
       </span>
     );
   }
-  return <Circle className="size-4 text-muted-foreground/50" />;
+  return <Circle className={styles.stepIconPending} />;
 }
 
 function ToolActivity({ steps, active }: { steps: StatusStep[]; active: boolean }) {
@@ -154,47 +155,47 @@ function ToolActivity({ steps, active }: { steps: StatusStep[]; active: boolean 
   const running = active && steps.some((step) => step.status !== "done");
 
   return (
-    <section aria-label="Live tool activity" className="flex flex-col gap-2 px-4 py-3">
-      <div className="flex items-center justify-between">
-        <h3 className="flex items-center gap-1.5 text-xs font-medium tracking-wide text-muted-foreground uppercase">
-          <Wrench className="size-3" />
+    <section aria-label="Live tool activity" className={styles.activitySection}>
+      <div className={styles.activityHeader}>
+        <h3 className={styles.activityHeading}>
+          <Wrench className={styles.activityHeadingIcon} />
           Live tool activity
         </h3>
         {steps.length > 0 && (
-          <span className={cn("flex items-center gap-1.5 text-xs", running ? "text-primary" : "text-muted-foreground")}>
-            {running && <span className="size-1.5 animate-pulse rounded-full bg-primary" />}
+          <span className={cn(styles.activityCounter, running ? styles.activityCounterActive : styles.activityCounterIdle)}>
+            {running && <span className={styles.activityPulse} />}
             {running ? "Running" : "Done"} · {done}/{steps.length}
           </span>
         )}
       </div>
 
       {steps.length === 0 ? (
-        <p className="text-xs text-muted-foreground">Tool calls show up here while I work.</p>
+        <p className={styles.activityEmpty}>Tool calls show up here while I work.</p>
       ) : (
-        <ol className="flex flex-col" aria-live="polite">
+        <ol className={styles.activityList} aria-live="polite">
           {steps.map((step, i) => (
             <li
               key={step.id}
               data-status={step.status}
-              className="relative flex gap-2.5 pb-2 animate-in duration-300 fade-in-0 slide-in-from-left-1 last:pb-0"
+              className={styles.activityStep}
               style={{ animationDelay: `${i * 40}ms`, animationFillMode: "backwards" }}
             >
               {i < steps.length - 1 && (
                 <span
                   aria-hidden
                   className={cn(
-                    "absolute top-5 bottom-0 left-[7.5px] w-px transition-colors duration-300",
-                    step.status === "done" ? "bg-emerald-600/40" : "bg-border"
+                    styles.activityConnector,
+                    step.status === "done" ? styles.activityConnectorDone : styles.activityConnectorPending
                   )}
                 />
               )}
               <StepIcon status={step.status} />
               <span
                 className={cn(
-                  "text-sm leading-4 transition-colors duration-300",
-                  step.status === "pending" && "text-muted-foreground",
-                  step.status === "running" && "font-medium text-foreground",
-                  step.status === "done" && "text-muted-foreground"
+                  styles.stepLabelBase,
+                  step.status === "pending" && styles.stepLabelPending,
+                  step.status === "running" && styles.stepLabelRunning,
+                  step.status === "done" && styles.stepLabelDone
                 )}
               >
                 {step.label}
@@ -241,7 +242,7 @@ function LiveActivity({ activity }: { activity: ActivityMessage }) {
   const rendered = renderActivityMessage(activity);
   return (
     rendered ?? (
-      <p className="text-xs text-muted-foreground italic">
+      <p className={styles.activityFallback}>
         Can&apos;t display this {activity.activityType} update here.
       </p>
     )
@@ -250,8 +251,8 @@ function LiveActivity({ activity }: { activity: ActivityMessage }) {
 
 function AssistantAvatar() {
   return (
-    <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-      <Bot className="size-3.5" />
+    <span className={styles.assistantAvatar}>
+      <Bot className={styles.assistantAvatarIcon} />
     </span>
   );
 }
@@ -259,22 +260,22 @@ function AssistantAvatar() {
 function TurnView({ turn }: { turn: Turn }) {
   if (turn.kind === "user") {
     return (
-      <div className="max-w-[85%] self-end rounded-2xl rounded-br-md bg-primary px-3 py-2 text-sm whitespace-pre-wrap text-primary-foreground animate-in duration-200 fade-in-0 slide-in-from-bottom-1">
+      <div className={styles.userBubble}>
         {turn.content}
       </div>
     );
   }
   return (
-    <div className="flex gap-2 self-stretch animate-in duration-300 fade-in-0 slide-in-from-bottom-1">
+    <div className={styles.assistantRow}>
       <AssistantAvatar />
-      <div className="flex min-w-0 flex-1 flex-col gap-2">
+      <div className={styles.assistantParts}>
         {turn.parts.map((part) =>
           part.role === "activity" ? (
-            <div key={part.id} className="min-w-0 overflow-x-auto rounded-xl border bg-background p-2" data-activity={part.activity.activityType}>
+            <div key={part.id} className={styles.activityBubble} data-activity={part.activity.activityType}>
               {USE_MOCK ? null : <LiveActivity activity={part.activity} />}
             </div>
           ) : (
-            <div key={part.id} className="w-fit max-w-full rounded-2xl rounded-tl-md bg-muted px-3 py-2 text-sm whitespace-pre-wrap">
+            <div key={part.id} className={styles.textBubble}>
               {part.content}
             </div>
           )
@@ -286,13 +287,13 @@ function TurnView({ turn }: { turn: Turn }) {
 
 function Thinking() {
   return (
-    <div className="flex items-center gap-2" role="status">
+    <div className={styles.thinkingRow} role="status">
       <AssistantAvatar />
-      <span className="flex items-center gap-1 rounded-2xl rounded-tl-md bg-muted px-3 py-2.5">
+      <span className={styles.thinkingBubble}>
         {[0, 150, 300].map((delay) => (
           <span
             key={delay}
-            className="size-1.5 animate-bounce rounded-full bg-muted-foreground/60"
+            className={styles.thinkingDot}
             style={{ animationDelay: `${delay}ms` }}
           />
         ))}
@@ -349,7 +350,7 @@ function RailPanel({ trip, header }: { trip: RailTrip; header: ReactNode }) {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className={styles.panel}>
       {header}
       <Separator />
       <PinnedContext workspace={workspace} />
@@ -357,10 +358,10 @@ function RailPanel({ trip, header }: { trip: RailTrip; header: ReactNode }) {
       <ToolActivity steps={statusSteps} active={busy} />
       <Separator />
 
-      <ScrollArea className="min-h-0 flex-1">
-        <div className="flex flex-col gap-3 p-4" aria-live="polite">
+      <ScrollArea className={styles.scrollArea}>
+        <div className={styles.conversation} aria-live="polite">
           {turns.length === 0 && (
-            <p className="text-sm text-muted-foreground">
+            <p className={styles.conversationEmpty}>
               Ask for changes in plain words. Pinned cards stay exactly as they are; I only re-roll the rest.
             </p>
           )}
@@ -373,8 +374,8 @@ function RailPanel({ trip, header }: { trip: RailTrip; header: ReactNode }) {
       </ScrollArea>
 
       <Separator />
-      <form onSubmit={handleSubmit} className="flex flex-col gap-2 px-3 pt-3">
-        <div className="flex flex-wrap gap-1.5" aria-label="Quick actions">
+      <form onSubmit={handleSubmit} className={styles.form}>
+        <div className={styles.quickActions} aria-label="Quick actions">
           {QUICK_ACTIONS.map(({ label, kind }) => {
             const Icon = QUICK_ACTION_ICONS[kind];
             return (
@@ -392,7 +393,7 @@ function RailPanel({ trip, header }: { trip: RailTrip; header: ReactNode }) {
             );
           })}
         </div>
-        <div className="relative">
+        <div className={styles.inputWrap}>
           <Textarea
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
@@ -401,20 +402,20 @@ function RailPanel({ trip, header }: { trip: RailTrip; header: ReactNode }) {
             disabled={!workspace}
             aria-label="Message the trip copilot"
             rows={2}
-            className="min-h-16 resize-none pr-11"
+            className={styles.textarea}
           />
           <Button
             type="submit"
             size="icon-sm"
             disabled={disabled || !draft.trim()}
-            className="absolute right-2 bottom-2"
+            className={styles.sendButton}
             aria-label="Send"
           >
             {isRefining ? <LoaderCircle className="animate-spin" /> : <SendHorizontal />}
           </Button>
         </div>
       </form>
-      <p className="px-4 pt-2 pb-3 text-[11px] text-muted-foreground">
+      <p className={styles.footer}>
         Sandbox prices (Duffel / LiteAPI) · Weather by Open-Meteo (CC BY 4.0)
       </p>
     </div>
@@ -423,13 +424,13 @@ function RailPanel({ trip, header }: { trip: RailTrip; header: ReactNode }) {
 
 function RailTitle({ isRefining }: { isRefining: boolean }) {
   return (
-    <div className="flex min-w-0 items-center gap-2">
-      <Bot className="size-4 shrink-0 text-primary" />
-      <span className="font-medium">Trip Copilot</span>
-      <Badge variant="outline" className="font-normal text-muted-foreground">
+    <div className={styles.titleRow}>
+      <Bot className={styles.titleIcon} />
+      <span className={styles.titleText}>Trip Copilot</span>
+      <Badge variant="outline" className={styles.titleBadge}>
         {USE_MOCK ? "Mock" : "AG-UI"}
       </Badge>
-      {isRefining && <LoaderCircle className="size-3.5 animate-spin text-primary" aria-label="Working" />}
+      {isRefining && <LoaderCircle className={styles.titleSpinner} aria-label="Working" />}
     </div>
   );
 }
@@ -442,10 +443,7 @@ export function CopilotRail({ trip, rail }: { trip: RailTrip; rail: CopilotRailS
   if (!rail.isDesktop) {
     return (
       <Sheet open={rail.open} onOpenChange={rail.setOpen}>
-        <SheetContent
-          side="right"
-          className="gap-0 p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-[380px]"
-        >
+        <SheetContent side="right" className={styles.mobileSheet}>
           <SheetTitle className="sr-only">Trip Copilot</SheetTitle>
           <SheetDescription className="sr-only">
             Steer the trip in plain words. Pinned cards stay untouched.
@@ -453,7 +451,7 @@ export function CopilotRail({ trip, rail }: { trip: RailTrip; rail: CopilotRailS
           <RailPanel
             trip={trip}
             header={
-              <div className="flex h-14 items-center pr-12 pl-4">
+              <div className={styles.mobileHeader}>
                 <RailTitle isRefining={trip.isRefining} />
               </div>
             }
@@ -467,16 +465,13 @@ export function CopilotRail({ trip, rail }: { trip: RailTrip; rail: CopilotRailS
     <aside
       aria-label="Trip Copilot"
       inert={!rail.open}
-      className={cn(
-        "shrink-0 overflow-hidden border-l bg-background transition-[width] duration-300 ease-in-out motion-reduce:transition-none",
-        rail.open ? "w-[380px]" : "w-0 border-l-0"
-      )}
+      className={cn(styles.desktopAside, rail.open ? styles.desktopAsideOpen : styles.desktopAsideClosed)}
     >
-      <div className="h-full w-[380px]">
+      <div className={styles.desktopInner}>
         <RailPanel
           trip={trip}
           header={
-            <div className="flex h-14 items-center justify-between gap-2 pr-2 pl-4">
+            <div className={styles.desktopHeader}>
               <RailTitle isRefining={trip.isRefining} />
               <Button variant="ghost" size="icon-sm" onClick={() => rail.setOpen(false)} aria-label="Collapse copilot">
                 <PanelRightClose />

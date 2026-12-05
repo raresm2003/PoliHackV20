@@ -5,6 +5,7 @@ import type { FlightOption } from "@vacation/contracts";
 import { SlotCard, type SlotCardProps } from "@/components/slot-card";
 import { SwapTray } from "@/components/swap-tray";
 import { flightChangesDates, formatDateRange, formatMoney } from "@/lib/workspace-ops";
+import { flightCard as styles } from "@/styles/trip.styles";
 
 const clock = (isoDateTime: string) => isoDateTime.slice(11, 16);
 
@@ -49,14 +50,14 @@ export function FlightCard({ workspace, resyncing, busy, feedback, onSwap, onTog
         />
       }
     >
-      <p className="text-sm text-muted-foreground">
+      <p className={styles.detail}>
         {route(selected)} · {formatDateRange(selected.departureDate, selected.returnDate)}
       </p>
-      <p className="text-sm text-muted-foreground">
+      <p className={styles.detail}>
         Out {clock(selected.outboundDepartureTime)} · Back {clock(selected.returnDepartureTime)} ·{" "}
         {hoursMinutes(selected.durationMinutes)}
       </p>
-      <p className="text-lg font-semibold tabular-nums">{formatMoney(selected.totalPrice, selected.currency)}</p>
+      <p className={styles.price}>{formatMoney(selected.totalPrice, selected.currency)}</p>
     </SlotCard>
   );
 }

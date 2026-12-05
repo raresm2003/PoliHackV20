@@ -5,6 +5,7 @@ import type { StayOption } from "@vacation/contracts";
 import { SlotCard, type SlotCardProps } from "@/components/slot-card";
 import { SwapTray } from "@/components/swap-tray";
 import { formatDateRange, formatMoney, nightsBetween } from "@/lib/workspace-ops";
+import { stayCard as styles } from "@/styles/trip.styles";
 
 const rating = (s: StayOption) => `★ ${s.rating.toFixed(1)} (${s.reviewCount.toLocaleString("en")})`;
 const nights = (s: StayOption) => nightsBetween(s.checkIn, s.checkOut);
@@ -40,14 +41,14 @@ export function StayCard({ workspace, resyncing, busy, feedback, onSwap, onToggl
         />
       }
     >
-      <p className="text-sm text-muted-foreground">
+      <p className={styles.detail}>
         {selected.neighborhood} · {rating(selected)}
       </p>
-      <p className="text-sm text-muted-foreground">
+      <p className={styles.detail}>
         {nights(selected)} nights × {formatMoney(selected.nightlyPrice, selected.currency)} ·{" "}
         {formatDateRange(selected.checkIn, selected.checkOut)}
       </p>
-      <p className="text-lg font-semibold tabular-nums">{formatMoney(selected.totalPrice, selected.currency)}</p>
+      <p className={styles.price}>{formatMoney(selected.totalPrice, selected.currency)}</p>
     </SlotCard>
   );
 }

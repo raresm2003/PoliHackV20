@@ -5,6 +5,7 @@ import type { ActivityOption } from "@vacation/contracts";
 import { SlotCard, type SlotCardProps } from "@/components/slot-card";
 import { SwapTray } from "@/components/swap-tray";
 import { formatMoney } from "@/lib/workspace-ops";
+import { activitiesCard as styles } from "@/styles/trip.styles";
 
 const WEATHER = {
   indoor: { label: "Indoor", icon: House },
@@ -46,12 +47,12 @@ export function ActivitiesCard({ workspace, resyncing, busy, feedback, onSwap, o
         />
       }
     >
-      <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
-        <Weather className="size-3.5 shrink-0" />
+      <p className={styles.weatherLine}>
+        <Weather className={styles.weatherIcon} />
         {summary(selected)}
       </p>
-      <p className="line-clamp-2 text-sm text-muted-foreground">{selected.description}</p>
-      <p className="text-lg font-semibold tabular-nums">{formatMoney(selected.estimatedPrice, selected.currency)}</p>
+      <p className={styles.description}>{selected.description}</p>
+      <p className={styles.price}>{formatMoney(selected.estimatedPrice, selected.currency)}</p>
     </SlotCard>
   );
 }

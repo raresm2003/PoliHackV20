@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { slotCard as styles } from "@/styles/trip.styles";
 
 /** Props shared by FlightCard, StayCard and ActivitiesCard. */
 export interface SlotCardProps {
@@ -49,23 +50,20 @@ export function SlotCard({
       data-testid={`slot-card-${label.toLowerCase()}`}
       data-locked={locked || undefined}
       aria-busy={resyncing || undefined}
-      className={cn(
-        "relative gap-3 pb-0 transition-shadow",
-        locked && "bg-primary/[0.03] ring-2 ring-primary shadow-[0_0_0_6px] shadow-primary/10"
-      )}
+      className={cn(styles.card, locked && styles.cardLocked)}
     >
       <CardHeader>
-        <CardDescription className="flex flex-wrap items-center gap-1.5">
-          <Icon className="size-3.5" />
+        <CardDescription className={styles.description}>
+          <Icon className={styles.descriptionIcon} />
           {label}
           {locked && (
-            <Badge className="h-5 gap-1 bg-primary text-primary-foreground">
+            <Badge className={styles.lockedBadge}>
               <Pin />
               Locked
             </Badge>
           )}
         </CardDescription>
-        <CardTitle className="leading-snug">{title}</CardTitle>
+        <CardTitle className={styles.title}>{title}</CardTitle>
         <CardAction>
           <Tooltip>
             <TooltipTrigger asChild>
@@ -86,14 +84,11 @@ export function SlotCard({
         </CardAction>
       </CardHeader>
 
-      <CardContent className="flex flex-col gap-2">
+      <CardContent className={styles.content}>
         {children}
         {feedback && (
-          <span
-            key={feedback}
-            className="flex w-fit items-center gap-1 rounded-full bg-muted px-2 py-0.5 font-mono text-[10px] text-muted-foreground animate-in fade-in zoom-in-95"
-          >
-            <Zap className="size-3 text-amber-500" />
+          <span key={feedback} className={styles.feedback}>
+            <Zap className={styles.feedbackIcon} />
             {feedback}
           </span>
         )}
@@ -102,9 +97,9 @@ export function SlotCard({
       {tray}
 
       {resyncing && (
-        <div className="absolute inset-0 flex items-center justify-center bg-background/75 backdrop-blur-[1px] animate-in fade-in">
-          <span className="flex items-center gap-2 rounded-full border bg-background px-3 py-1.5 text-xs font-medium shadow-sm">
-            <LoaderCircle className="size-3.5 animate-spin" />
+        <div className={styles.resyncOverlay}>
+          <span className={styles.resyncBadge}>
+            <LoaderCircle className={styles.resyncSpinner} />
             Re-syncing to new dates…
           </span>
         </div>
