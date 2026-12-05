@@ -601,4 +601,46 @@ describe("HTTP routes /api/swap, /api/lock, /api/resync", () => {
     });
     expect(missingRes.status).toBe(404);
   });
+
+  it("swaps against the client's workspace when one is sent, and rejects a mismatched tripId", async () => {
+    const sessions = createSessionStore();
+    const stale = createSampleWorkspace();
+    sessions.set(stale);
+    // The client locked the stay locally; the session never heard about it.
+    const client: TripWorkspaceState = {
+      ...stale,
+      slots: {
+        ...stale.slots,
+        accommodation: { ...stale.slots.accommodation, locked: true },
+      },
+    };
+
+    const app = createOrchestratorApp({ sessions, tools: {} });
+    const swapRes = await app.request("/api/swap", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        tripId: client.tripId,
+        slot: "flight",
+        alternativeId: "flt_direct_0516",
+        workspace: client,
+      }),
+    });
+    expect(swapRes.status).toBe(200);
+    const swapData = (await swapRes.json()) as { workspace: TripWorkspaceState };
+    expect(swapData.workspace.slots.accommodation.locked).toBe(true);
+    expect(sessions.get(client.tripId)?.slots.accommodation.locked).toBe(true);
+
+    const mismatchRes = await app.request("/api/swap", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        tripId: "other_trip",
+        slot: "flight",
+        alternativeId: "flt_direct_0516",
+        workspace: client,
+      }),
+    });
+    expect(mismatchRes.status).toBe(400);
+  });
 });

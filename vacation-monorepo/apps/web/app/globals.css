@@ -1,0 +1,184 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "../styles/theme.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-geist-mono);
+  --font-heading: Georgia, "Times New Roman", serif;
+  --color-gold: var(--gold-accent);
+  --color-gold-light: var(--gold-light);
+  --color-gold-dark: var(--gold-dark);
+  --color-dark-surface: var(--dark-surface);
+  --color-success: var(--success);
+  --color-destructive-on-dark: var(--destructive-on-dark);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: var(--radius);
+  --radius-xl: 16px;
+  --shadow-surface: var(--surface-shadow);
+}
+
+@theme {
+  --default-transition-duration: 160ms;
+  --default-transition-timing-function: ease-out;
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-size: 1rem;
+    line-height: 1.55;
+  }
+  html {
+    font-family: var(--font-sans, system-ui), -apple-system, "Segoe UI", sans-serif;
+  }
+  ::selection {
+    background-color: var(--gold-accent);
+    color: var(--foreground);
+  }
+}
+
+/* Slot selectors cover shared primitives and their Radix trigger variants. */
+[data-variant]:is([data-slot="button"], [data-slot="tooltip-trigger"], [data-slot="sheet-close"]):not([data-slot="calendar"] *) {
+  border-radius: 9999px;
+  transition-property: background-color, border-color, color;
+}
+
+[data-variant="default"][aria-pressed="true"]:is([data-slot="button"], [data-slot="tooltip-trigger"]) {
+  background-color: var(--gold-accent);
+  color: var(--foreground);
+}
+
+[data-variant="secondary"]:is([data-slot="button"], [data-slot="tooltip-trigger"]):not([aria-invalid="true"]) {
+  background-color: var(--surface);
+  border-color: var(--border);
+}
+
+[data-variant="secondary"][aria-pressed="true"]:is([data-slot="button"], [data-slot="tooltip-trigger"]):not([aria-invalid="true"]) {
+  border-color: var(--gold-dark);
+}
+
+[data-slot="badge"][data-variant="destructive"] {
+  border-radius: var(--radius-md, 8px);
+}
+
+@media (hover: hover) {
+  [data-variant="default"]:is([data-slot="button"], [data-slot="tooltip-trigger"]):enabled:hover {
+    background-color: var(--primary-hover);
+  }
+
+  [data-variant="default"][aria-pressed="true"]:is([data-slot="button"], [data-slot="tooltip-trigger"]):enabled:hover {
+    background-color: var(--gold-accent);
+    border-color: var(--gold-dark);
+  }
+
+  [data-variant="secondary"]:is([data-slot="button"], [data-slot="tooltip-trigger"]):enabled:hover {
+    background-color: var(--secondary-surface);
+  }
+}
+
+:is([data-slot="input"], [data-slot="textarea"]):enabled {
+  background-color: var(--surface);
+  color: var(--foreground);
+}
+
+:is([data-slot="input"], [data-slot="textarea"])::placeholder {
+  color: var(--muted-foreground);
+}
+
+:where(button, a[href], input, textarea, select, [role="slider"], [tabindex="0"]):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: var(--focus-offset, 2px);
+}
+
+:where([data-slot="button"], [data-slot="input"], [data-slot="textarea"], [data-slot="tooltip-trigger"], [data-slot="sheet-close"], [data-slot="slider-thumb"], [data-slot="switch"]):focus-visible:not([aria-invalid="true"]) {
+  box-shadow: none;
+}
+
+:where(button, input, textarea, select)[aria-invalid="true"]:focus-visible {
+  outline-color: var(--destructive);
+}
+
+[data-slot="switch"][data-state="checked"],
+[data-slot="slider-range"] {
+  background-color: var(--primary);
+}
+
+[data-slot="switch"][data-state="unchecked"] {
+  background-color: var(--muted-foreground);
+}
+
+[data-slot="slider-track"] {
+  background-color: var(--border);
+}
+
+[data-slot="slider-thumb"] {
+  border-color: var(--primary);
+}
+
+[data-slot="calendar"] [data-day]:is([data-selected-single="true"], [data-range-start="true"], [data-range-end="true"]) {
+  background-color: var(--gold-accent);
+  color: var(--foreground);
+}
+
+[data-slot="popover-content"] {
+  max-inline-size: min(calc(100vw - 24px), var(--radix-popover-content-available-width, 100vw));
+  max-block-size: min(calc(100dvh - 24px), var(--radix-popover-content-available-height, 100dvh));
+  overflow: auto;
+}
+
+[data-slot="sheet-overlay"] {
+  background-color: color-mix(in srgb, var(--dark-surface) 28%, transparent);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+[data-slot="sheet-content"] {
+  box-shadow: var(--surface-shadow);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is([data-slot="popover-content"], [data-slot="sheet-overlay"], [data-slot="sheet-content"], [data-slot="tooltip-content"]) {
+    animation-duration: 1ms;
+    transition-duration: 1ms;
+  }
+}

@@ -122,6 +122,20 @@ function extractLatestUserMessage(input: RunAgentInput): string | undefined {
   return undefined;
 }
 
+/** forwardedProps.command.type, e.g. "plan" or "refine" from the web client. */
+function extractCommandType(input: RunAgentInput): string | undefined {
+  const propsObj =
+    input.forwardedProps && typeof input.forwardedProps === "object"
+      ? (input.forwardedProps as Record<string, unknown>)
+      : undefined;
+  const command = propsObj?.command;
+  if (command && typeof command === "object") {
+    const type = (command as Record<string, unknown>).type;
+    return typeof type === "string" ? type : undefined;
+  }
+  return undefined;
+}
+
 function loadExistingWorkspace(
   input: RunAgentInput,
   sessions: SessionStore
@@ -529,11 +543,19 @@ export async function handleAgentTurn(
   const sessions = params.sessions ?? defaultSessionStore;
   const threadId = input.threadId || "thread_default";
   const runId = input.runId || `run_${randomUUID().slice(0, 8)}`;
-  const userMessage = extractLatestUserMessage(input);
+  // A "plan" command (the web Intent Bar's "Find Best Trip") always starts a
+  // fresh search from formIntent alone: it must not reuse the thread's
+  // workspace or pick up an earlier chat message as a refinement.
+  const isPlanCommand = extractCommandType(input) === "plan";
+  const userMessage = isPlanCommand
+    ? undefined
+    : extractLatestUserMessage(input);
 
   emit.runStarted(threadId, runId);
 
-  const existingWorkspace = loadExistingWorkspace(input, sessions);
+  const existingWorkspace = isPlanCommand
+    ? undefined
+    : loadExistingWorkspace(input, sessions);
 
   if (!existingWorkspace) {
     const formIntent = extractFormIntent(input);

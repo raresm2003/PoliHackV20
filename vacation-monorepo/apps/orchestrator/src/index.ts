@@ -4,6 +4,7 @@ import { serve } from "@hono/node-server";
 import {
   SlotKeySchema,
   SwapRequestSchema,
+  TripWorkspaceStateSchema,
   type TripWorkspaceState,
 } from "@vacation/contracts";
 import { Hono } from "hono";
@@ -42,9 +43,17 @@ export * from "./store/sessions.js";
 export * from "./tools/mcpTools.js";
 export * from "./tools/mockTools.js";
 
+/**
+ * `workspace` is the client's current copy. The web app applies same-date
+ * swaps and lock toggles locally (no round trip), so when it sends its copy
+ * the route works from that instead of a possibly stale session.
+ */
+const ClientWorkspaceSchema = TripWorkspaceStateSchema.optional();
+
 const SwapRouteBodySchema = SwapRequestSchema.extend({
   tripId: z.string().min(1),
   replaceSelectedId: z.string().min(1).optional(),
+  workspace: ClientWorkspaceSchema,
 });
 
 const LockRouteBodySchema = z.object({
@@ -55,6 +64,7 @@ const LockRouteBodySchema = z.object({
 
 const ResyncRouteBodySchema = z.object({
   tripId: z.string().min(1),
+  workspace: ClientWorkspaceSchema,
 });
 
 export type OrchestratorTools = Partial<TravelToolProvider> &
@@ -100,6 +110,31 @@ function mergeTools(customTools: OrchestratorTools): TravelToolProvider {
     ...unconfiguredTools,
     ...customTools,
   };
+}
+
+type WorkspaceLookup =
+  | { ok: true; workspace: TripWorkspaceState }
+  | { ok: false; status: 400 | 404; error: string };
+
+function resolveRouteWorkspace(
+  sessions: SessionStore,
+  tripId: string,
+  clientWorkspace: TripWorkspaceState | undefined
+): WorkspaceLookup {
+  if (clientWorkspace) {
+    if (clientWorkspace.tripId !== tripId) {
+      return {
+        ok: false,
+        status: 400,
+        error: `workspace.tripId "${clientWorkspace.tripId}" does not match tripId "${tripId}"`,
+      };
+    }
+    return { ok: true, workspace: clientWorkspace };
+  }
+  const workspace = sessions.get(tripId);
+  return workspace
+    ? { ok: true, workspace }
+    : { ok: false, status: 404, error: `Trip session "${tripId}" not found` };
 }
 
 export function createOrchestratorApp(
@@ -177,13 +212,13 @@ export function createOrchestratorApp(
     }
 
     const { tripId, slot, alternativeId, replaceSelectedId } = parsed.data;
-    const workspace = sessions.get(tripId);
-    if (!workspace) {
-      return c.json({ error: `Trip session "${tripId}" not found` }, 404);
+    const lookup = resolveRouteWorkspace(sessions, tripId, parsed.data.workspace);
+    if (!lookup.ok) {
+      return c.json({ error: lookup.error }, lookup.status);
     }
 
     try {
-      const result = executeInstantSwap(workspace, {
+      const result = executeInstantSwap(lookup.workspace, {
         slot,
         alternativeId,
         ...(replaceSelectedId !== undefined ? { replaceSelectedId } : {}),
@@ -259,10 +294,11 @@ export function createOrchestratorApp(
     }
 
     const { tripId } = parsed.data;
-    const workspace = sessions.get(tripId);
-    if (!workspace) {
-      return c.json({ error: `Trip session "${tripId}" not found` }, 404);
+    const lookup = resolveRouteWorkspace(sessions, tripId, parsed.data.workspace);
+    if (!lookup.ok) {
+      return c.json({ error: lookup.error }, lookup.status);
     }
+    const workspace = lookup.workspace;
 
     const tools = resolveTools();
     if (!tools.searchStays) {

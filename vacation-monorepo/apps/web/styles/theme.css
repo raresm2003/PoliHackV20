@@ -1,0 +1,48 @@
+:root {
+  --background: #FFFFFF;
+  --surface: #FFFFFF;
+  --secondary-surface: #F7F8FA;
+  --primary: #010C2B;
+  --primary-hover: #253454;
+  --primary-foreground: #FFFFFF;
+  --foreground: #010C2B;
+  --muted-foreground: #62687A;
+  --border: #DFE0E4;
+  --gold-accent: #D7A632;
+  --gold-light: #F5CF70;
+  --gold-dark: #856009;
+  --dark-surface: #010C2B;
+
+  --card: var(--surface);
+  --card-foreground: var(--foreground);
+  --popover: var(--surface);
+  --popover-foreground: var(--foreground);
+  --secondary: var(--secondary-surface);
+  --secondary-foreground: var(--foreground);
+  --muted: var(--secondary-surface);
+  --accent: var(--secondary-surface);
+  --accent-foreground: var(--foreground);
+  --input: var(--border);
+  --ring: var(--gold-dark);
+  --destructive: oklch(0.55 0.15 30);
+  --destructive-on-dark: #FFB4AB;
+  --success: #26724C;
+
+  --sidebar: var(--surface);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--secondary-surface);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+
+  --chart-1: var(--primary);
+  --chart-2: var(--gold-accent);
+  --chart-3: var(--primary-hover);
+  --chart-4: var(--muted-foreground);
+  --chart-5: var(--gold-dark);
+
+  --radius: 12px;
+  --surface-shadow: 0 4px 16px rgba(1, 12, 43, 0.06);
+}
