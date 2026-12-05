@@ -20,7 +20,8 @@ export const AlternativeMetaSchema = z.object({
   priceDelta: z.number(),
 });
 
-export const FlightProviderSchema = z.enum(["duffel_sandbox", "mock"]);
+/** duffel = live fares (duffel_live_ token); duffel_sandbox = simulated test-mode offers. */
+export const FlightProviderSchema = z.enum(["duffel", "duffel_sandbox", "mock"]);
 
 export const FlightOptionSchema = z.object({
   id: z.string().min(1),
@@ -36,13 +37,33 @@ export const FlightOptionSchema = z.object({
   returnDepartureTime: z.string().min(1),
   returnArrivalTime: z.string().min(1),
   stops: z.number().int().min(0),
+  /** One-way flight time in minutes; for round trips, the longer of the two legs. */
   durationMinutes: z.number().int().positive(),
   totalPrice: z.number().nonnegative(),
   currency: CurrencyCodeSchema,
   deepLinkUrl: z.url().optional(),
 });
 
-export const StayProviderSchema = z.enum(["liteapi_sandbox", "mock"]);
+/** liteapi = production key (prod_); liteapi_sandbox = sandbox key (sand_). */
+export const StayProviderSchema = z.enum(["liteapi", "liteapi_sandbox", "mock"]);
+
+/** Accommodation requirements a traveller can express (e.g. parsed from party notes). */
+export const StayPreferenceSchema = z.enum([
+  "kitchen",
+  "apartment",
+  "quiet",
+  "pool",
+  "parking",
+  "pets",
+  "family",
+  "breakfast",
+  "spa",
+  "gym",
+  "accessible",
+  "air_conditioning",
+  "wifi",
+  "non_smoking",
+]);
 
 export const StayOptionSchema = z.object({
   id: z.string().min(1),
@@ -60,6 +81,8 @@ export const StayOptionSchema = z.object({
   imageUrl: z.url().optional(),
   cancellationPolicy: z.string().min(1),
   deepLinkUrl: z.url().optional(),
+  /** Requested preferences this property was verified to satisfy. */
+  matchedPreferences: z.array(StayPreferenceSchema).optional(),
 });
 
 export const ActivityProviderSchema = z.enum(["geoapify", "mock"]);
@@ -104,3 +127,35 @@ export type ActivityOption = z.infer<typeof ActivityOptionSchema>;
 export type FlightAlternative = z.infer<typeof FlightAlternativeSchema>;
 export type StayAlternative = z.infer<typeof StayAlternativeSchema>;
 export type ActivityAlternative = z.infer<typeof ActivityAlternativeSchema>;
+export type StayPreference = z.infer<typeof StayPreferenceSchema>;
+
+const STAY_PREFERENCE_PATTERNS: [StayPreference, RegExp][] = [
+  ["kitchen", /\b(kitchen(ette)?s?|self[- ]catering|cook (our|my|for|ourselves|our own|meals))\b/i],
+  ["apartment", /\b(apartments?|apt|flat|aparthotel|condo|studio|holiday home|vacation rental)\b/i],
+  ["quiet", /\b(quiet(er|est|ly)?|peaceful|calm(er)?|tranquil|silent|soundproof(ed)?|noise[- ]free|not noisy|away from (the )?noise)\b/i],
+  ["pool", /\b(pool|swimming)\b/i],
+  ["parking", /\b(parking|park (the|our|my) car|garage)\b/i],
+  ["pets", /\b(pets?|dogs?|cats?|pet[- ]friendly)\b/i],
+  ["family", /\b(family|families|kids?|children|child|baby|toddlers?|crib|cot)\b/i],
+  ["breakfast", /\bbreakfast\b/i],
+  ["spa", /\b(spa|wellness|sauna|massage)\b/i],
+  ["gym", /\b(gym|fitness|workout)\b/i],
+  ["accessible", /\b(wheelchair|accessible|accessibility|disabled|mobility|step[- ]free)\b/i],
+  ["air_conditioning", /\b(air[- ]?con(ditioning|ditioned)?|a\/c|\bac\b)\b/i],
+  ["wifi", /\b(wi-?fi|internet|work remotely|remote work)\b/i],
+  ["non_smoking", /\b(non[- ]?smoking|smoke[- ]free|no smoking)\b/i],
+];
+
+/**
+ * Deterministically extracts accommodation preferences from free-text notes
+ * ("apartment with a kitchen, quiet area" -> ["kitchen", "apartment", "quiet"]).
+ */
+export function extractStayPreferences(
+  ...notes: (string | undefined)[]
+): StayPreference[] {
+  const text = notes.filter(Boolean).join(" \n ");
+  if (!text.trim()) return [];
+  return STAY_PREFERENCE_PATTERNS.filter(([, pattern]) => pattern.test(text)).map(
+    ([preference]) => preference
+  );
+}

@@ -4,6 +4,7 @@ import {
   ActivityOptionSchema,
   FlightOptionSchema,
   StayOptionSchema,
+  extractStayPreferences,
   type ActivityOption,
   type FlightOption,
   type StayOption,
@@ -206,7 +207,9 @@ export function createMcpTravelTools(
       checkOut,
       adults,
       currency,
+      notes,
     }): Promise<StayOption[]> {
+      const preferences = extractStayPreferences(notes);
       const { data } = await callTool(
         "search_stays",
         {
@@ -216,6 +219,7 @@ export function createMcpTravelTools(
           adults,
           currency,
           maxResults: 10,
+          ...(preferences.length > 0 ? { preferences } : {}),
         },
         envelope(z.array(StayOptionSchema))
       );

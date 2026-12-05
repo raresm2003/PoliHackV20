@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { ActivitiesIntentSchema, ChildrenIntentSchema, FlightOptionSchema, StayOptionSchema } from "@vacation/contracts";
+import { ActivitiesIntentSchema, ChildrenIntentSchema, FlightOptionSchema, StayOptionSchema, StayPreferenceSchema } from "@vacation/contracts";
 import { z } from "zod";
 import { UpstreamApiError } from "./lib/http.js";
 import { scanFlightPriceWindow, searchFlights, type ScanFlightPriceWindowParams } from "./providers/duffel.js";
@@ -110,7 +110,7 @@ export function createTravelMcpServer(): McpServer {
   }, safeToolWrapper("search_flights", DUFFEL, searchFlights));
 
   server.registerTool("search_stays", {
-    description: "Find hotels and their lowest available rates for a city and stay dates. countryCode (ISO 3166-1 alpha-2) is resolved from cityName when omitted. Each stay ID is an offer ID for check_stay_rate.",
+    description: "Find hotels and their lowest available rates for a city and stay dates. countryCode (ISO 3166-1 alpha-2) is resolved from cityName when omitted. With preferences (e.g. kitchen, quiet, pool), only stays verified to meet all of them are returned when any exist; each stay lists its matchedPreferences. Each stay ID is an offer ID for check_stay_rate.",
     inputSchema: z.object({
       cityName,
       countryCode: z.string().trim().regex(/^[A-Za-z]{2}$/).optional(),
@@ -121,6 +121,7 @@ export function createTravelMcpServer(): McpServer {
       currency: StayOptionSchema.shape.currency.optional(),
       maxBudgetTotal: z.number().nonnegative().optional(),
       maxResults,
+      preferences: z.array(StayPreferenceSchema).optional(),
     }).refine(({ checkIn, checkOut }) => checkOut > checkIn, {
       path: ["checkOut"], message: "checkOut must be after checkIn.",
     }),

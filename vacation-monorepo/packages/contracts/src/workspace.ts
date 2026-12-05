@@ -64,7 +64,8 @@ export const WorkspacePricingSchema = z.object({
   lastVerifiedAt: z.iso.datetime({ offset: true }),
 });
 
-export const WorkspaceDataSourceSchema = z.enum(["sandbox", "mock"]);
+/** live = real fares and rates; sandbox = provider test data; mock = local fixtures. */
+export const WorkspaceDataSourceSchema = z.enum(["live", "sandbox", "mock"]);
 
 export const TripWorkspaceStateSchema = z.object({
   tripId: z.string().min(1),

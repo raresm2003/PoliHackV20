@@ -77,11 +77,17 @@ function inferDataSource(
   stays: StayOption[],
   activities: ActivityOption[]
 ): WorkspaceDataSource {
+  // Any simulated provider data makes the whole workspace "sandbox"; it is
+  // "live" only when every non-mock source returned real data.
   const hasSandbox =
     flights.some((f) => f.provider === "duffel_sandbox") ||
-    stays.some((s) => s.provider === "liteapi_sandbox") ||
+    stays.some((s) => s.provider === "liteapi_sandbox");
+  if (hasSandbox) return "sandbox";
+  const hasLive =
+    flights.some((f) => f.provider === "duffel") ||
+    stays.some((s) => s.provider === "liteapi") ||
     activities.some((a) => a.provider === "geoapify");
-  return hasSandbox ? "sandbox" : "mock";
+  return hasLive ? "live" : "mock";
 }
 
 function bundlePrimaryActivities(items: ActivityOption[]): ActivityOption {

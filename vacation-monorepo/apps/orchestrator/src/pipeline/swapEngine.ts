@@ -52,6 +52,7 @@ export interface ResyncToolProvider {
     checkOut: string;
     adults: number;
     currency: string;
+    notes?: string;
   }): Promise<StayOption[]>;
 
   getWeather(params: {
@@ -405,6 +406,9 @@ export async function resyncForShiftedDates(
       checkOut,
       adults: workspace.intent.party.adults,
       currency: workspace.intent.budget.currency,
+      ...(workspace.intent.party.notes
+        ? { notes: workspace.intent.party.notes }
+        : {}),
     }),
     tools.getWeather({
       lat: coords.lat,

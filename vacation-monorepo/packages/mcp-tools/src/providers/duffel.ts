@@ -66,6 +66,11 @@ function parseDurationMinutes(duration: unknown): number {
   return Number(days) * 1440 + Number(hours) * 60 + Number(minutes) + Number(seconds) / 60;
 }
 
+/** duffel_live_ tokens return real fares; duffel_test_ tokens return simulated offers. */
+function flightProvider(): FlightOption["provider"] {
+  return process.env.DUFFEL_ACCESS_TOKEN?.trim().startsWith("duffel_live_") ? "duffel" : "duffel_sandbox";
+}
+
 function normalizeOffer(offer: DuffelOffer, params: SearchFlightsParams): FlightOption | undefined {
   if (!Array.isArray(offer?.slices) || offer.slices.length !== 2) return;
   const [outbound, inbound] = offer.slices;
@@ -73,7 +78,7 @@ function normalizeOffer(offer: DuffelOffer, params: SearchFlightsParams): Flight
 
   const result = FlightOptionSchema.safeParse({
     id: offer.id,
-    provider: "duffel_sandbox",
+    provider: flightProvider(),
     airlineName: offer.owner?.name,
     airlineCode: offer.owner?.iata_code,
     originIata: params.originIata,
@@ -85,7 +90,8 @@ function normalizeOffer(offer: DuffelOffer, params: SearchFlightsParams): Flight
     returnDepartureTime: inbound.segments[0]?.departing_at,
     returnArrivalTime: inbound.segments.at(-1)?.arriving_at,
     stops: Math.max(0, outbound.segments.length - 1, inbound.segments.length - 1),
-    durationMinutes: Math.round(parseDurationMinutes(outbound.duration) + parseDurationMinutes(inbound.duration)),
+    // Per-direction flight time (the longer leg), matching maxFlightHours semantics.
+    durationMinutes: Math.round(Math.max(parseDurationMinutes(outbound.duration), parseDurationMinutes(inbound.duration))),
     totalPrice: typeof offer.total_amount === "string" && offer.total_amount.trim()
       ? Number(offer.total_amount)
       : NaN,
@@ -108,7 +114,8 @@ function duffelReturnDate(params: SearchFlightsParams): string | null {
 }
 
 export const searchFlights = withRedisCache<SearchFlightsParams, FlightOption[]>({
-  namespace: "duffel:flights:v1",
+  // Test and live offers must never share cache entries.
+  namespace: `duffel:flights:v2:${flightProvider()}`,
   ttlSeconds: 900,
   keyBuilder: (params) => JSON.stringify([
     params.originIata.toUpperCase(),

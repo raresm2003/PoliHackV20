@@ -761,7 +761,11 @@ export async function handleAgentTurn(
             checkOut: cloned.selectedDates.end,
             adults: cloned.intent.party.adults,
             currency,
-            notes: patch?.stayNotes ?? userMessage,
+            // Keep the traveller's standing requirements (e.g. "kitchen")
+            // alongside whatever this follow-up asks for.
+            notes: [cloned.intent.party.notes, patch?.stayNotes ?? userMessage]
+              .filter(Boolean)
+              .join("\n"),
           });
         })()
       : Promise.resolve<StayOption[]>([]),

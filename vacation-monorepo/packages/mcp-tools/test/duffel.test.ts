@@ -124,7 +124,7 @@ describe("searchFlights", () => {
       returnDepartureTime: "2027-03-29T09:00:00",
       returnArrivalTime: "2027-03-30T12:15:00",
       stops: 2,
-      durationMinutes: 1800,
+      durationMinutes: 1635, // longer leg: P1DT3H15M return vs PT2H45M outbound
       totalPrice: 250.5,
       currency: "GBP",
     }]);

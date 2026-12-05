@@ -89,6 +89,18 @@ describe("createMcpTravelTools", () => {
     expect(err).toMatchObject({ tool: "search_stays", retryable: true });
   });
 
+  it("turns stay notes into structured preferences for search_stays", async () => {
+    const { calls, connect } = fakeServer({
+      search_stays: () => ({ data: [validStay], cached: false, latencyMs: 1 }),
+    });
+    const tools = createMcpTravelTools({ connect });
+    const base = { destination: "Lisbon", checkIn: "2027-09-05", checkOut: "2027-09-10", adults: 4, currency: "EUR" };
+    await tools.searchStays!({ ...base, notes: "need an apartment with a kitchen, quiet area" });
+    await tools.searchStays!({ ...base, notes: "cheaper please" });
+    expect(calls[0]?.arguments.preferences).toEqual(["kitchen", "apartment", "quiet"]);
+    expect(calls[1]?.arguments).not.toHaveProperty("preferences");
+  });
+
   it("reuses the first city seen for an IATA code instead of later free-text queries", async () => {
     const { calls, connect } = fakeServer({
       search_stays: () => ({ data: [validStay], cached: false, latencyMs: 1 }),
