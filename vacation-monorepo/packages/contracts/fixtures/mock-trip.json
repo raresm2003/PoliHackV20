@@ -1,0 +1,278 @@
+{
+  "tripId": "trip_lisbon_2027_05",
+  "intent": {
+    "location": {
+      "mode": "flexible",
+      "queries": ["sunny coastal city with great food"],
+      "originIata": "OTP",
+      "maxFlightHours": 6
+    },
+    "period": {
+      "mode": "window",
+      "startDate": "2027-05-10",
+      "endDate": "2027-05-30",
+      "tripLengthDays": { "min": 3, "max": 5 },
+      "preferWeekends": false
+    },
+    "party": {
+      "adults": 2
+    },
+    "budget": {
+      "currency": "EUR",
+      "target": 1400,
+      "hardMax": 1650,
+      "priority": "balanced"
+    },
+    "activities": {
+      "tags": ["coast", "food", "sunshine"],
+      "freeText": "We want a relaxed, sunny trip by the sea with really good local food."
+    }
+  },
+  "selectedDates": {
+    "start": "2027-05-11",
+    "end": "2027-05-15"
+  },
+  "windowRationale": "May 11–15 won out of your 21-day window because these dates pair the lowest mid-week direct flight fares with a sunny 22°C forecast.",
+  "weatherSummary": {
+    "avgTempC": 22,
+    "rainChancePct": 8,
+    "summary": "Sunny and 22°C with a light Atlantic breeze."
+  },
+  "slots": {
+    "flight": {
+      "selected": {
+        "id": "flt_direct_0511",
+        "provider": "duffel_sandbox",
+        "airlineName": "Duffel Airways",
+        "airlineCode": "ZZ",
+        "originIata": "OTP",
+        "destinationIata": "LIS",
+        "departureDate": "2027-05-11",
+        "returnDate": "2027-05-15",
+        "outboundDepartureTime": "2027-05-11T12:40:00+03:00",
+        "outboundArrivalTime": "2027-05-11T15:05:00+01:00",
+        "returnDepartureTime": "2027-05-15T16:10:00+01:00",
+        "returnArrivalTime": "2027-05-15T22:20:00+03:00",
+        "stops": 0,
+        "durationMinutes": 265,
+        "totalPrice": 420,
+        "currency": "EUR"
+      },
+      "alternatives": [
+        {
+          "id": "flt_onestop_0511",
+          "provider": "duffel_sandbox",
+          "airlineName": "Duffel Airways",
+          "airlineCode": "ZZ",
+          "originIata": "OTP",
+          "destinationIata": "LIS",
+          "departureDate": "2027-05-11",
+          "returnDate": "2027-05-15",
+          "outboundDepartureTime": "2027-05-11T06:15:00+03:00",
+          "outboundArrivalTime": "2027-05-11T12:45:00+01:00",
+          "returnDepartureTime": "2027-05-15T13:30:00+01:00",
+          "returnArrivalTime": "2027-05-15T23:55:00+03:00",
+          "stops": 1,
+          "durationMinutes": 510,
+          "totalPrice": 290,
+          "currency": "EUR",
+          "tradeoffArchetype": "value",
+          "tradeoffLabel": "-€130 · 1 stop, same dates",
+          "priceDelta": -130
+        },
+        {
+          "id": "flt_morning_bags_0511",
+          "provider": "duffel_sandbox",
+          "airlineName": "Duffel Airways",
+          "airlineCode": "ZZ",
+          "originIata": "OTP",
+          "destinationIata": "LIS",
+          "departureDate": "2027-05-11",
+          "returnDate": "2027-05-15",
+          "outboundDepartureTime": "2027-05-11T07:30:00+03:00",
+          "outboundArrivalTime": "2027-05-11T09:55:00+01:00",
+          "returnDepartureTime": "2027-05-15T10:45:00+01:00",
+          "returnArrivalTime": "2027-05-15T16:55:00+03:00",
+          "stops": 0,
+          "durationMinutes": 265,
+          "totalPrice": 560,
+          "currency": "EUR",
+          "tradeoffArchetype": "comfort",
+          "tradeoffLabel": "+€140 · Direct morning flight with checked bags",
+          "priceDelta": 140
+        },
+        {
+          "id": "flt_direct_0516",
+          "provider": "duffel_sandbox",
+          "airlineName": "Duffel Airways",
+          "airlineCode": "ZZ",
+          "originIata": "OTP",
+          "destinationIata": "LIS",
+          "departureDate": "2027-05-16",
+          "returnDate": "2027-05-20",
+          "outboundDepartureTime": "2027-05-16T12:40:00+03:00",
+          "outboundArrivalTime": "2027-05-16T15:05:00+01:00",
+          "returnDepartureTime": "2027-05-20T16:10:00+01:00",
+          "returnArrivalTime": "2027-05-20T22:20:00+03:00",
+          "stops": 0,
+          "durationMinutes": 265,
+          "totalPrice": 360,
+          "currency": "EUR",
+          "tradeoffArchetype": "wildcard",
+          "tradeoffLabel": "-€60 · Direct, shifted 5 days later (May 16–20)",
+          "priceDelta": -60
+        }
+      ],
+      "locked": false
+    },
+    "accommodation": {
+      "selected": {
+        "id": "stay_chiado_boutique",
+        "provider": "liteapi_sandbox",
+        "name": "Casa do Chiado Boutique Hotel",
+        "neighborhood": "Chiado",
+        "rating": 9.1,
+        "reviewCount": 1284,
+        "checkIn": "2027-05-11",
+        "checkOut": "2027-05-15",
+        "nightlyPrice": 160,
+        "totalPrice": 640,
+        "currency": "EUR",
+        "amenities": ["Free Wi-Fi", "Air conditioning", "Rooftop terrace", "24h reception"],
+        "cancellationPolicy": "Free cancellation until 72 hours before check-in."
+      },
+      "alternatives": [
+        {
+          "id": "stay_graca_guesthouse",
+          "provider": "liteapi_sandbox",
+          "name": "Miradouro da Graça Guesthouse",
+          "neighborhood": "Graça",
+          "rating": 8.6,
+          "reviewCount": 642,
+          "checkIn": "2027-05-11",
+          "checkOut": "2027-05-15",
+          "nightlyPrice": 120,
+          "totalPrice": 480,
+          "currency": "EUR",
+          "amenities": ["Free Wi-Fi", "Air conditioning", "Shared kitchen", "City views"],
+          "cancellationPolicy": "Free cancellation until 48 hours before check-in.",
+          "tradeoffArchetype": "value",
+          "tradeoffLabel": "-€160 · Modern guesthouse in Graça",
+          "priceDelta": -160
+        },
+        {
+          "id": "stay_riverside_5star",
+          "provider": "liteapi_sandbox",
+          "name": "Tejo Riverside Palace & Spa",
+          "neighborhood": "Belém",
+          "rating": 9.4,
+          "reviewCount": 2057,
+          "checkIn": "2027-05-11",
+          "checkOut": "2027-05-15",
+          "nightlyPrice": 220,
+          "totalPrice": 880,
+          "currency": "EUR",
+          "amenities": ["Breakfast included", "Spa", "Indoor pool", "River views", "Free Wi-Fi"],
+          "cancellationPolicy": "Free cancellation until 7 days before check-in.",
+          "tradeoffArchetype": "comfort",
+          "tradeoffLabel": "+€240 · 5-star riverside with spa & breakfast",
+          "priceDelta": 240
+        },
+        {
+          "id": "stay_cascais_ecolodge",
+          "provider": "liteapi_sandbox",
+          "name": "Serra & Mar Eco-Lodge",
+          "neighborhood": "Cascais",
+          "rating": 8.9,
+          "reviewCount": 418,
+          "checkIn": "2027-05-11",
+          "checkOut": "2027-05-15",
+          "nightlyPrice": 170,
+          "totalPrice": 680,
+          "currency": "EUR",
+          "amenities": ["Breakfast included", "Hiking trails nearby", "Bike rental", "Garden", "Free Wi-Fi"],
+          "cancellationPolicy": "Free cancellation until 5 days before check-in.",
+          "tradeoffArchetype": "wildcard",
+          "tradeoffLabel": "+€40 · Coastal eco-lodge near Cascais trails",
+          "priceDelta": 40
+        }
+      ],
+      "locked": false
+    },
+    "activities": {
+      "selected": {
+        "id": "act_bundle_coast_food",
+        "provider": "mock",
+        "name": "Alfama Food Walk, Sintra Coastal Trail & Sunset Sail",
+        "category": "curated-bundle",
+        "neighborhood": "Alfama, Sintra & Belém",
+        "durationHours": 10,
+        "estimatedPrice": 210,
+        "currency": "EUR",
+        "weatherFriendly": "outdoor",
+        "description": "Three curated experiences for 2 adults: Alfama food walk (3h, €90), Sintra coastal trail (5h, €40) and sunset sailboat on the Tagus (2h, €80)."
+      },
+      "alternatives": [
+        {
+          "id": "act_viewpoints_market",
+          "provider": "geoapify",
+          "name": "Miradouros & Mercado da Ribeira Tour",
+          "category": "sightseeing",
+          "neighborhood": "Graça & Cais do Sodré",
+          "durationHours": 4,
+          "estimatedPrice": 30,
+          "currency": "EUR",
+          "weatherFriendly": "both",
+          "description": "Self-guided walk between free hilltop viewpoints, ending with tastings at the Mercado da Ribeira (about €30 for 2 adults).",
+          "tradeoffArchetype": "value",
+          "tradeoffLabel": "-€180 · Free viewpoints & market tour",
+          "priceDelta": -180
+        },
+        {
+          "id": "act_private_wine",
+          "provider": "mock",
+          "name": "Private Portuguese Wine Tasting",
+          "category": "food-and-drink",
+          "neighborhood": "Bairro Alto",
+          "durationHours": 3,
+          "estimatedPrice": 290,
+          "currency": "EUR",
+          "weatherFriendly": "indoor",
+          "description": "Private sommelier-led tasting for 2 adults with regional wines, cheeses and charcuterie.",
+          "coordinates": { "lat": 38.7133, "lng": -9.1456 },
+          "tradeoffArchetype": "comfort",
+          "tradeoffLabel": "+€80 · Private wine tasting",
+          "priceDelta": 80
+        },
+        {
+          "id": "act_azulejo_workshop",
+          "provider": "mock",
+          "name": "Azulejo Tile-Making Workshop",
+          "category": "workshop",
+          "neighborhood": "Alfama",
+          "durationHours": 2.5,
+          "estimatedPrice": 110,
+          "currency": "EUR",
+          "weatherFriendly": "indoor",
+          "description": "Hands-on indoor workshop where 2 adults paint their own traditional Portuguese tiles.",
+          "coordinates": { "lat": 38.7118, "lng": -9.13 },
+          "tradeoffArchetype": "wildcard",
+          "tradeoffLabel": "-€100 · Indoor tile-making workshop",
+          "priceDelta": -100
+        }
+      ],
+      "locked": false
+    }
+  },
+  "pricing": {
+    "flightsTotal": 420,
+    "stayTotal": 640,
+    "activitiesTotal": 210,
+    "grandTotal": 1270,
+    "currency": "EUR",
+    "remainingBudget": 130,
+    "withinHardMax": true,
+    "lastVerifiedAt": "2026-12-05T14:00:00Z"
+  },
+  "dataSource": "sandbox"
+}
