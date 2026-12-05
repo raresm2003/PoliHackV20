@@ -46,6 +46,7 @@ export function SlotCard({
 }) {
   return (
     <Card
+      data-testid={`slot-card-${label.toLowerCase()}`}
       data-locked={locked || undefined}
       aria-busy={resyncing || undefined}
       className={cn(

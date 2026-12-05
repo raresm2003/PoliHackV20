@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Circle, CircleCheck, CloudRain, Info, LoaderCircle, Sun } from "lucide-react";
+import { Circle, CircleCheck, CloudRain, Database, Info, LoaderCircle, Sun } from "lucide-react";
 import type { TripWorkspaceState } from "@vacation/contracts";
 import { ActivitiesCard } from "@/components/activities-card";
 import { FlightCard } from "@/components/flight-card";
@@ -115,6 +115,11 @@ function Shell({ children }: { children: ReactNode }) {
   );
 }
 
+const DATA_SOURCE: Record<TripWorkspaceState["dataSource"], { label: string; hint: string }> = {
+  sandbox: { label: "Sandbox Data", hint: "Prices from the Duffel and LiteAPI sandboxes, not bookable fares" },
+  mock: { label: "Mock Data", hint: "Made-up demo data" },
+};
+
 const SLOT_CARDS: Array<{ slot: SlotKey; Card: (props: SlotCardProps) => ReactNode }> = [
   { slot: "flight", Card: FlightCard },
   { slot: "accommodation", Card: StayCard },
@@ -160,7 +165,7 @@ export function TripCanvas({
   return (
     <Shell>
       <div className="mx-auto flex max-w-6xl flex-col gap-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+        <header aria-label="Trip summary" className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex flex-col gap-1">
             <h1 className="font-heading text-2xl font-semibold">
               {slots.flight.selected.destinationIata} · {formatDateRange(selectedDates.start, selectedDates.end)}
@@ -168,11 +173,17 @@ export function TripCanvas({
             </h1>
             <p className="max-w-2xl text-sm text-muted-foreground">{workspace.windowRationale}</p>
           </div>
-          <Badge variant="secondary" className="h-auto gap-1.5 px-2.5 py-1 text-sm">
-            <WeatherIcon className="size-4" />
-            {weatherSummary.avgTempC}°C · {weatherSummary.rainChancePct}% rain
-          </Badge>
-        </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="outline" className="h-auto gap-1.5 px-2.5 py-1 text-sm" title={DATA_SOURCE[workspace.dataSource].hint}>
+              <Database className="size-4" />
+              {DATA_SOURCE[workspace.dataSource].label}
+            </Badge>
+            <Badge variant="secondary" className="h-auto gap-1.5 px-2.5 py-1 text-sm">
+              <WeatherIcon className="size-4" />
+              {weatherSummary.avgTempC}°C · {weatherSummary.rainChancePct}% rain
+            </Badge>
+          </div>
+        </header>
 
         {resyncNotice && (
           <div

@@ -135,7 +135,13 @@ export function SwapTray({
                     <TooltipTrigger asChild>
                       {/* Disabled buttons get no pointer events, so the span carries the tooltip. */}
                       <span tabIndex={0} className="w-full rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
-                        <Button size="sm" variant="secondary" disabled className="w-full">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled
+                          className="w-full"
+                          aria-label={`Swap ${slotName} to ${alt.title}`}
+                        >
                           Swap to this
                         </Button>
                       </span>
