@@ -1,5 +1,6 @@
 import { type RunAgentInput } from "@ag-ui/core";
 import { RunAgentInputSchema } from "@ag-ui/core/schemas";
+import { serve } from "@hono/node-server";
 import {
   SlotKeySchema,
   SwapRequestSchema,
@@ -7,6 +8,9 @@ import {
 } from "@vacation/contracts";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { z } from "zod";
 import { createAgUiStream } from "./agui/emitter.js";
 import type { TravelToolProvider } from "./pipeline/intentPlanner.js";
@@ -21,6 +25,7 @@ import {
   defaultSessionStore,
   type SessionStore,
 } from "./store/sessions.js";
+import { createMockTravelTools } from "./tools/mockTools.js";
 
 export * from "./agui/emitter.js";
 export * from "./llm/client.js";
@@ -30,6 +35,7 @@ export * from "./pipeline/intentPlanner.js";
 export * from "./pipeline/rerollEngine.js";
 export * from "./pipeline/swapEngine.js";
 export * from "./store/sessions.js";
+export * from "./tools/mockTools.js";
 
 const SwapRouteBodySchema = SwapRequestSchema.extend({
   tripId: z.string().min(1),
@@ -72,6 +78,19 @@ const unconfiguredTools: TravelToolProvider = {
   },
 };
 
+function resolveTools(customTools?: OrchestratorTools): TravelToolProvider {
+  if (customTools) {
+    return {
+      ...unconfiguredTools,
+      ...customTools,
+    };
+  }
+  if (process.env.USE_MOCK_TOOLS === "true") {
+    return createMockTravelTools();
+  }
+  return unconfiguredTools;
+}
+
 export function createOrchestratorApp(
   options: OrchestratorAppOptions = {}
 ): Hono {
@@ -109,10 +128,7 @@ export function createOrchestratorApp(
     }
 
     const runInput = parsed.data as RunAgentInput;
-    const tools: TravelToolProvider = {
-      ...unconfiguredTools,
-      ...options.tools,
-    };
+    const tools = resolveTools(options.tools);
 
     return createAgUiStream(c.req.header("accept"), async (emit) => {
       await handleAgentTurn({
@@ -231,7 +247,15 @@ export function createOrchestratorApp(
       return c.json({ error: `Trip session "${tripId}" not found` }, 404);
     }
 
-    if (!options.tools?.searchStays) {
+    const tools = resolveTools(options.tools);
+    if (!options.tools && process.env.USE_MOCK_TOOLS !== "true") {
+      return c.json(
+        { error: "Resync tool provider is not configured" },
+        503
+      );
+    }
+
+    if (!tools.searchStays) {
       return c.json(
         { error: "Resync tool provider is not configured" },
         503
@@ -242,8 +266,8 @@ export function createOrchestratorApp(
       const updated = await resyncForShiftedDates({
         workspace,
         tools: {
-          searchStays: options.tools.searchStays,
-          getWeather: options.tools.getWeather ?? unconfiguredTools.getWeather,
+          searchStays: tools.searchStays,
+          getWeather: tools.getWeather,
         },
       });
       sessions.set(updated);
@@ -261,3 +285,55 @@ export function createOrchestratorApp(
 
 export const app = createOrchestratorApp();
 export default app;
+
+const isMain =
+  typeof process.argv[1] === "string" &&
+  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+
+function loadOptionalEnvFiles(): void {
+  if (typeof process.loadEnvFile !== "function") {
+    return;
+  }
+  const envUrls = [
+    new URL("../.env", import.meta.url),
+    new URL("../../../.env", import.meta.url),
+  ];
+  for (const envUrl of envUrls) {
+    try {
+      if (existsSync(envUrl)) {
+        process.loadEnvFile(envUrl);
+      }
+    } catch {
+      // Optional .env file
+    }
+  }
+}
+
+if (isMain) {
+  loadOptionalEnvFiles();
+
+  const rawPort = process.env.ORCHESTRATOR_PORT ?? "4000";
+  const port = Number(rawPort);
+  if (!Number.isInteger(port) || port <= 0) {
+    throw new Error(`Invalid ORCHESTRATOR_PORT: "${rawPort}"`);
+  }
+
+  const hasGeminiKey = Boolean(
+    process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim() ||
+      process.env.GEMINI_API_KEY?.trim()
+  );
+  const hasGroqKey = Boolean(process.env.GROQ_API_KEY?.trim());
+
+  const runtimeApp = createOrchestratorApp();
+  serve(
+    {
+      fetch: runtimeApp.fetch,
+      port,
+    },
+    (info) => {
+      console.info(
+        `[orchestrator] listening on http://localhost:${info.port} (USE_MOCK_TOOLS=${process.env.USE_MOCK_TOOLS === "true"}, keys: gemini=${hasGeminiKey} groq=${hasGroqKey})`
+      );
+    }
+  );
+}

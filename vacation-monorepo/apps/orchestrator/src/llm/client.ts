@@ -1,6 +1,13 @@
-import { google } from "@ai-sdk/google";
-import { groq } from "@ai-sdk/groq";
-import { APICallError, Output, RetryError, generateText, type FlexibleSchema } from "ai";
+import { createGoogleGenerativeAI } from "@ai-sdk/google";
+import { createGroq } from "@ai-sdk/groq";
+import {
+  APICallError,
+  LoadAPIKeyError,
+  Output,
+  RetryError,
+  generateText,
+  type FlexibleSchema,
+} from "ai";
 import { z } from "zod";
 
 const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
@@ -28,37 +35,66 @@ const QUOTA_OR_RATE_LIMIT_RE =
 const NETWORK_MESSAGE_RE =
   /fetch failed|network\s*(error|timeout|failure)|socket hang up|econnreset|econnrefused|enotfound|etimedout|eai_again|enetunreach|ehostunreach|timed out/i;
 
-function isRetryableProviderError(
+const AUTH_OR_MISSING_KEY_RE =
+  /api key is missing|invalid api key|unauthorized|forbidden|permission denied|api_key_invalid/i;
+
+function isRetryableStatus(statusCode: number): boolean {
+  return statusCode === 429 || (statusCode >= 500 && statusCode < 600);
+}
+
+function isAuthStatus(statusCode: number): boolean {
+  return statusCode === 401 || statusCode === 403;
+}
+
+function classifyProviderError(
   error: unknown,
   visited = new Set<unknown>()
-): boolean {
+): { transient: boolean; authOrKey: boolean } {
   if (!error || typeof error !== "object") {
-    return typeof error === "string"
-      ? QUOTA_OR_RATE_LIMIT_RE.test(error) || NETWORK_MESSAGE_RE.test(error)
-      : false;
+    if (typeof error === "string") {
+      return {
+        transient:
+          QUOTA_OR_RATE_LIMIT_RE.test(error) || NETWORK_MESSAGE_RE.test(error),
+        authOrKey: AUTH_OR_MISSING_KEY_RE.test(error),
+      };
+    }
+    return { transient: false, authOrKey: false };
   }
 
   if (visited.has(error)) {
-    return false;
+    return { transient: false, authOrKey: false };
   }
   visited.add(error);
 
-  if (RetryError.isInstance(error)) {
-    if (isRetryableProviderError(error.lastError, visited)) {
-      return true;
-    }
-    return error.errors.some((inner) => isRetryableProviderError(inner, visited));
+  if (LoadAPIKeyError.isInstance(error)) {
+    return { transient: false, authOrKey: true };
   }
 
-  if (APICallError.isInstance(error)) {
-    if (error.statusCode === 429) {
-      return true;
+  if (RetryError.isInstance(error)) {
+    const last = classifyProviderError(error.lastError, visited);
+    let transient = last.transient;
+    let authOrKey = last.authOrKey;
+    for (const inner of error.errors) {
+      const next = classifyProviderError(inner, visited);
+      transient = transient || next.transient;
+      authOrKey = authOrKey || next.authOrKey;
     }
-    if (
-      error.responseBody &&
-      QUOTA_OR_RATE_LIMIT_RE.test(error.responseBody)
-    ) {
-      return true;
+    return { transient, authOrKey };
+  }
+
+  let transient = false;
+  let authOrKey = false;
+
+  if (APICallError.isInstance(error)) {
+    if (typeof error.statusCode === "number") {
+      if (isRetryableStatus(error.statusCode)) transient = true;
+      if (isAuthStatus(error.statusCode)) authOrKey = true;
+    }
+    if (error.responseBody && QUOTA_OR_RATE_LIMIT_RE.test(error.responseBody)) {
+      transient = true;
+    }
+    if (error.responseBody && AUTH_OR_MISSING_KEY_RE.test(error.responseBody)) {
+      authOrKey = true;
     }
   }
 
@@ -70,21 +106,26 @@ function isRetryableProviderError(
         ? record.status
         : undefined;
 
-  if (statusCode === 429) {
-    return true;
+  if (statusCode !== undefined) {
+    if (isRetryableStatus(statusCode)) transient = true;
+    if (isAuthStatus(statusCode)) authOrKey = true;
   }
 
   if (typeof record.code === "string" && NETWORK_ERROR_CODES.has(record.code)) {
-    return true;
+    transient = true;
   }
 
-  if (
-    typeof record.name === "string" &&
-    (record.name === "TimeoutError" ||
+  if (typeof record.name === "string") {
+    if (
+      record.name === "TimeoutError" ||
       record.name === "AbortError" ||
-      record.name === "FetchError")
-  ) {
-    return true;
+      record.name === "FetchError"
+    ) {
+      transient = true;
+    }
+    if (record.name === "AI_LoadAPIKeyError") {
+      authOrKey = true;
+    }
   }
 
   if (typeof record.message === "string") {
@@ -92,29 +133,55 @@ function isRetryableProviderError(
       QUOTA_OR_RATE_LIMIT_RE.test(record.message) ||
       NETWORK_MESSAGE_RE.test(record.message)
     ) {
-      return true;
+      transient = true;
+    }
+    if (AUTH_OR_MISSING_KEY_RE.test(record.message)) {
+      authOrKey = true;
     }
   }
 
-  if (typeof record.responseBody === "string" && QUOTA_OR_RATE_LIMIT_RE.test(record.responseBody)) {
-    return true;
+  if (typeof record.responseBody === "string") {
+    if (QUOTA_OR_RATE_LIMIT_RE.test(record.responseBody)) {
+      transient = true;
+    }
+    if (AUTH_OR_MISSING_KEY_RE.test(record.responseBody)) {
+      authOrKey = true;
+    }
   }
 
-  if (record.cause !== undefined && isRetryableProviderError(record.cause, visited)) {
-    return true;
+  if (record.cause !== undefined) {
+    const inner = classifyProviderError(record.cause, visited);
+    transient = transient || inner.transient;
+    authOrKey = authOrKey || inner.authOrKey;
   }
 
   if (Array.isArray(record.errors)) {
-    return record.errors.some((inner) => isRetryableProviderError(inner, visited));
+    for (const item of record.errors) {
+      const inner = classifyProviderError(item, visited);
+      transient = transient || inner.transient;
+      authOrKey = authOrKey || inner.authOrKey;
+    }
   }
 
+  return { transient, authOrKey };
+}
+
+function shouldFallbackToGroq(error: unknown, hasGroqKey: boolean): boolean {
+  const { transient, authOrKey } = classifyProviderError(error);
+  if (transient) {
+    return true;
+  }
+  if (authOrKey && hasGroqKey) {
+    return true;
+  }
   return false;
 }
 
 /**
  * Generates a schema-validated structured object using Vercel AI SDK 7.
  * Uses Google Gemini as the primary model and automatically falls back once
- * to Groq on HTTP 429, quota, or network errors.
+ * to Groq on HTTP 429, 5xx, quota, network errors, or missing/invalid Gemini
+ * API key errors when GROQ_API_KEY is configured.
  */
 export async function generateStructured<T extends z.ZodTypeAny>(params: {
   schema: T;
@@ -122,8 +189,24 @@ export async function generateStructured<T extends z.ZodTypeAny>(params: {
   prompt: string;
 }): Promise<z.infer<T>> {
   const { schema, instructions, prompt } = params;
-  const geminiModelId = process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
+  const geminiModelId =
+    process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
   const groqModelId = process.env.GROQ_MODEL?.trim() || DEFAULT_GROQ_MODEL;
+
+  const geminiApiKey =
+    process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim() ||
+    process.env.GEMINI_API_KEY?.trim();
+  const groqApiKey = process.env.GROQ_API_KEY?.trim();
+  const groqBaseUrl = process.env.GROQ_BASE_URL?.trim();
+
+  const googleProvider = createGoogleGenerativeAI({
+    ...(geminiApiKey ? { apiKey: geminiApiKey } : {}),
+  });
+  const groqProvider = createGroq({
+    ...(groqApiKey ? { apiKey: groqApiKey } : {}),
+    ...(groqBaseUrl ? { baseURL: groqBaseUrl } : {}),
+  });
+
   const outputSpec = Output.object({
     schema: schema as unknown as FlexibleSchema<z.infer<T>>,
   });
@@ -131,7 +214,7 @@ export async function generateStructured<T extends z.ZodTypeAny>(params: {
   const primaryStart = performance.now();
   try {
     const result = await generateText({
-      model: google(geminiModelId),
+      model: googleProvider(geminiModelId),
       instructions,
       prompt,
       output: outputSpec,
@@ -142,7 +225,7 @@ export async function generateStructured<T extends z.ZodTypeAny>(params: {
     );
     return result.output;
   } catch (error) {
-    if (!isRetryableProviderError(error)) {
+    if (!shouldFallbackToGroq(error, Boolean(groqApiKey))) {
       throw error;
     }
 
@@ -154,7 +237,7 @@ export async function generateStructured<T extends z.ZodTypeAny>(params: {
 
     const fallbackStart = performance.now();
     const result = await generateText({
-      model: groq(groqModelId),
+      model: groqProvider(groqModelId),
       instructions,
       prompt,
       output: outputSpec,
