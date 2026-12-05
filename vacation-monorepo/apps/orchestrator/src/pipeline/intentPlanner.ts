@@ -1,5 +1,8 @@
 import {
   VacationIntentSchema,
+  type ActivityOption,
+  type FlightOption,
+  type StayOption,
   type VacationIntent,
 } from "@vacation/contracts";
 import { z } from "zod";
@@ -58,6 +61,35 @@ export interface TravelToolProvider {
     startDate: string;
     endDate: string;
   }): Promise<WeatherDay[]>;
+
+  searchFlights?(params: {
+    originIata: string;
+    destinationIata: string;
+    departureDate: string;
+    returnDate: string;
+    adults: number;
+    currency?: string;
+    maxFlightHours?: number;
+  }): Promise<FlightOption[]>;
+
+  searchStays?(params: {
+    destination: string;
+    destinationIata?: string;
+    checkIn: string;
+    checkOut: string;
+    adults: number;
+    currency: string;
+    notes?: string;
+  }): Promise<StayOption[]>;
+
+  searchActivities?(params: {
+    destination: string;
+    lat: number;
+    lng: number;
+    tags?: string[];
+    freeText?: string;
+    currency?: string;
+  }): Promise<ActivityOption[]>;
 }
 
 export interface DateSlice {
