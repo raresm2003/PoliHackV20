@@ -21,3 +21,7 @@ coverage/
 .DS_Store
 Thumbs.db
 *.log
+
+# pnpm workspace: npm lockfiles are not used
+package-lock.json
+.idea/

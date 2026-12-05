@@ -1,0 +1,8 @@
+# The project lives in vacation-monorepo/ (pnpm workspace); see its .gitignore.
+node_modules/
+.pnpm-store/
+package-lock.json
+.idea/
+.vscode/
+.DS_Store
+*.zip
