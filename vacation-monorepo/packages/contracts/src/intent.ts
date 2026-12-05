@@ -15,6 +15,8 @@ const CurrencyCodeSchema = z
 export const LocationIntentSchema = z.object({
   mode: z.enum(["exact", "flexible", "open"]),
   queries: z.array(z.string().trim().min(1)).optional(),
+  /** Where the trip starts, as the user typed it ("Bucharest"); the planner resolves it to originIata. */
+  originQuery: z.string().trim().min(1).optional(),
   originIata: IataCodeSchema.optional(),
   maxFlightHours: z.number().positive().optional(),
 });
@@ -29,9 +31,15 @@ export const TripLengthDaysSchema = z
     path: ["max"],
   });
 
+/**
+ * exact:   travel on startDate..endDate.
+ * window:  find the best trip of tripLengthDays inside startDate..endDate
+ *          (a calendar range, or whole months such as Jan 1 – Feb 28).
+ * anytime: no dates; the planner picks the window, then the best trip in it.
+ */
 export const PeriodIntentSchema = z
   .object({
-    mode: z.enum(["exact", "window"]),
+    mode: z.enum(["exact", "window", "anytime"]),
     startDate: z.iso.date().optional(),
     endDate: z.iso.date().optional(),
     tripLengthDays: TripLengthDaysSchema.optional(),

@@ -17,6 +17,7 @@ export const styles = {
   // FieldLabel
   fieldLabelRow: "flex items-baseline justify-between gap-2",
   fieldLabelHint: "text-xs text-muted-foreground",
+  fieldHelp: "text-sm text-muted-foreground",
 
   // Stepper
   stepperRow: "flex items-center justify-between",
@@ -31,11 +32,18 @@ export const styles = {
   // LocationFields
   locationOpenHint: "rounded-md border-l-2 border-gold bg-secondary px-4 py-3 text-sm text-foreground",
   locationInputCol: "flex flex-col gap-1.5",
-  locationGrid: "grid grid-cols-2 gap-4",
-  originInput: "font-mono uppercase",
 
   // DateFields
-  dateFieldsWrap: "flex flex-col",
+  dateFieldsWrap: "flex w-[28rem] max-w-[calc(100vw-2rem)] flex-col",
+  dateModeRow: "border-b border-border p-4",
+  datePanel: "flex flex-col gap-4 p-4",
+  calendar: "mx-auto",
+  monthGrid: "grid grid-cols-4 gap-2",
+  monthButton:
+    "flex flex-col items-center rounded-md border border-border bg-card px-2 py-2 text-sm leading-tight transition-colors hover:bg-secondary [--focus-offset:-1px]",
+  monthButtonInRange: "bg-secondary",
+  monthButtonEdge: "font-semibold shadow-[inset_0_-2px_0_var(--gold-dark)]",
+  monthYear: "text-xs font-normal text-muted-foreground",
   flexiblePanel:
     "flex flex-col gap-4 border-t border-border bg-secondary p-4",
   flexibleHint: "text-sm text-foreground",
