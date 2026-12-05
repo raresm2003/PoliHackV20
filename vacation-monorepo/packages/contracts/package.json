@@ -35,10 +35,12 @@
       "types": "./dist/pricing.d.ts",
       "import": "./dist/pricing.js",
       "default": "./dist/pricing.js"
-    }
+    },
+    "./fixtures/*": "./fixtures/*"
   },
   "files": [
-    "dist"
+    "dist",
+    "fixtures"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
