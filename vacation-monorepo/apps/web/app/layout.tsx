@@ -22,8 +22,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Calin Travel G",
-  description: "Plan a flexible trip and tune it with trade-off alternatives.",
+  title: "Case Closed",
+  description: "Tell us where and when you'd like to go. We find the best flight, stay and things to do, and you book in one go.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

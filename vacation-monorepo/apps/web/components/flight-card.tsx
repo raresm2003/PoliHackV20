@@ -24,7 +24,9 @@ export function FlightCard({ workspace, resyncing, busy, feedback, onSwap, onTog
   return (
     <SlotCard
       icon={Plane}
+      step={1}
       label="Flight"
+      hint={locked ? undefined : "Our best pick for your dates. Compare other options below, then lock it in."}
       title={`${selected.airlineName} · ${stopsLabel(selected.stops)}`}
       locked={locked}
       resyncing={resyncing}
@@ -43,7 +45,7 @@ export function FlightCard({ workspace, resyncing, busy, feedback, onSwap, onTog
             tradeoffLabel: alt.tradeoffLabel,
             priceDelta: alt.priceDelta,
             title: `${alt.airlineName} · ${stopsLabel(alt.stops)}`,
-            detail: `${formatDateRange(alt.departureDate, alt.returnDate)} · out ${clock(alt.outboundDepartureTime)} · ${hoursMinutes(alt.durationMinutes)}`,
+            detail: `${formatDateRange(alt.departureDate, alt.returnDate)} · departs ${clock(alt.outboundDepartureTime)} · ${hoursMinutes(alt.durationMinutes)} flight`,
             price: alt.totalPrice,
             changesDates: flightChangesDates(workspace, alt),
           }))}
@@ -54,10 +56,17 @@ export function FlightCard({ workspace, resyncing, busy, feedback, onSwap, onTog
         {route(selected)} · {formatDateRange(selected.departureDate, selected.returnDate)}
       </p>
       <p className={styles.detail}>
-        Out {clock(selected.outboundDepartureTime)} · Back {clock(selected.returnDepartureTime)} ·{" "}
-        {hoursMinutes(selected.durationMinutes)}
+        <span className={styles.detailLabel}>Departs</span> {clock(selected.outboundDepartureTime)}
+        <span aria-hidden>·</span>
+        <span className={styles.detailLabel}>Returns</span> {clock(selected.returnDepartureTime)}
       </p>
-      <p className={styles.price}>{formatMoney(selected.totalPrice, selected.currency)}</p>
+      <p className={styles.detail}>
+        <span className={styles.detailLabel}>Flight time</span> {hoursMinutes(selected.durationMinutes)}
+      </p>
+      <p className={styles.price}>
+        <span className={styles.priceCaption}>Flight total</span>
+        {formatMoney(selected.totalPrice, selected.currency)}
+      </p>
     </SlotCard>
   );
 }

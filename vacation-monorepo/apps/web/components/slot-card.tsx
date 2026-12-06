@@ -45,7 +45,9 @@ export interface SlotCardProps {
 
 export function SlotCard({
   icon: Icon,
+  step,
   label,
+  hint,
   title,
   locked,
   resyncing,
@@ -55,8 +57,12 @@ export function SlotCard({
   tray,
 }: {
   icon: LucideIcon;
+  /** Position in the booking flow, shown as "Step 1 · Flight". */
+  step?: number;
   /** Slot name shown above the title: "Flight", "Stay", "Activities". */
   label: string;
+  /** One plain sentence under the title saying what to do with this card. */
+  hint?: string;
   title: string;
   locked: boolean;
   resyncing: boolean;
@@ -78,33 +84,37 @@ export function SlotCard({
       <CardHeader>
         <CardDescription className={styles.description}>
           <Icon className={styles.descriptionIcon} />
+          {step !== undefined && <span className={styles.step}>Step {step}</span>}
           {label}
           {locked && (
             <Badge className={styles.lockedBadge}>
               <Pin />
-              Locked
+              Locked in
             </Badge>
           )}
         </CardDescription>
         <CardTitle className={styles.title}>{title}</CardTitle>
+        {hint && <p className={styles.hint}>{hint}</p>}
         {onToggleLock && (
           <CardAction>
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
-                  variant={locked ? "default" : "ghost"}
-                  size="icon-sm"
+                  variant={locked ? "default" : "outline"}
+                  size="sm"
+                  className={styles.lockButton}
                   onClick={onToggleLock}
                   aria-pressed={locked}
                   aria-label={locked ? `Unlock ${label}` : `Lock ${label}`}
                 >
                   {locked ? <Lock /> : <LockOpen />}
+                  {locked ? "Locked in" : "Lock in"}
                 </Button>
               </TooltipTrigger>
               <TooltipContent>
                 {locked
-                  ? "Locked: swaps and the copilot leave this as is"
-                  : "Lock to keep this pick"}
+                  ? "This pick is kept for booking. Click to unlock and change it."
+                  : "Happy with this? Lock it in to keep it and book it."}
               </TooltipContent>
             </Tooltip>
           </CardAction>
@@ -129,7 +139,7 @@ export function SlotCard({
         <div className={styles.resyncOverlay}>
           <span className={styles.resyncBadge}>
             <LoaderCircle className={styles.resyncSpinner} />
-            Re-syncing to new dates…
+            Updating to your new dates…
           </span>
         </div>
       )}

@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useId, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { format, parseISO, startOfToday } from "date-fns";
 import {
@@ -685,8 +686,10 @@ export function IntentBar({
     <header className={styles.bar}>
       <form onSubmit={handleSubmit} className={styles.form}>
         <div className={styles.brand}>
-          <Sparkles className={styles.brandIcon} />
-          <span className={styles.brandText}>Calin Travel G</span>
+          <Image src="/logo-mark.png" alt="" width={36} height={36} className={styles.brandIcon} preload />
+          <span className={styles.brandText}>
+            Case<span className={styles.brandAccent}>Closed</span>
+          </span>
         </div>
 
         <div className={styles.segmentsBar}>

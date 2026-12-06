@@ -1,6 +1,6 @@
 "use client";
 
-import { CloudSun, House, Lock, LockOpen, Sun, Ticket } from "lucide-react";
+import { Check, CloudSun, House, Plus, Sun, Ticket } from "lucide-react";
 import { SlotCard, type SlotCardProps } from "@/components/slot-card";
 import { Button } from "@/components/ui/button";
 import { formatMoney } from "@/lib/workspace-ops";
@@ -24,8 +24,10 @@ export function ActivitiesCard({ workspace, resyncing, onToggleActivityLock }: S
   return (
     <SlotCard
       icon={Ticket}
+      step={3}
       label="Activities"
-      title={`Top ${items.length} things to do${lockedCount > 0 ? ` · ${lockedCount} locked` : ""}`}
+      title={`Things to do${lockedCount > 0 ? ` · ${lockedCount} added` : ""}`}
+      hint="Optional. Best matches first: add the ones you'd like to book with your trip."
       locked={false}
       resyncing={resyncing}
       feedback={null}
@@ -48,7 +50,7 @@ export function ActivitiesCard({ workspace, resyncing, onToggleActivityLock }: S
                   <span className={styles.name}>{activity.name}</span>
                   <span className={styles.meta}>
                     <weather.icon className={styles.metaIcon} />
-                    {activity.neighborhood} · {activity.durationHours}h ·{" "}
+                    {activity.neighborhood} · about {activity.durationHours}h ·{" "}
                     {weather.label}
                   </span>
                 </span>
@@ -60,14 +62,15 @@ export function ActivitiesCard({ workspace, resyncing, onToggleActivityLock }: S
                 {onToggleActivityLock && (
                   <Button
                     type="button"
-                    variant={locked ? "default" : "ghost"}
-                    size="icon-sm"
+                    variant={locked ? "default" : "outline"}
+                    size="sm"
                     className={styles.lockButton}
                     onClick={() => onToggleActivityLock(activity.id)}
                     aria-pressed={locked}
                     aria-label={locked ? `Unlock ${activity.name}` : `Lock ${activity.name}`}
                   >
-                    {locked ? <Lock /> : <LockOpen />}
+                    {locked ? <Check /> : <Plus />}
+                    {locked ? "Added" : "Add"}
                   </Button>
                 )}
               </li>

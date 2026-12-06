@@ -38,6 +38,13 @@ export const ARCHETYPES: Record<TradeoffArchetype, { label: string; className: s
   },
 };
 
+/** "€160 cheaper" / "€40 more" / "Same price": reads without decoding a sign. */
+function priceChangeText(delta: number, currency: string): string {
+  if (delta === 0) return "Same price";
+  const amount = formatMoney(Math.abs(delta), currency);
+  return delta < 0 ? `${amount} cheaper` : `${amount} more`;
+}
+
 /** Would choosing this alternative push the trip past the hard cap? */
 export function exceedsHardMax(workspace: TripWorkspaceState, priceDelta: number): boolean {
   const { hardMax } = workspace.intent.budget;
@@ -67,7 +74,11 @@ export function SwapTray({
   const count = alternatives.length;
   if (count === 0) return null;
 
-  const blockedReason = locked ? "Unlock slot to swap" : busy ? "Wait for the re-sync to finish" : null;
+  const blockedReason = locked
+    ? `Your ${slotName} is locked in. Unlock it to choose another.`
+    : busy
+      ? "Hold on, we're updating your trip"
+      : null;
 
   return (
     <div className={styles.root}>
@@ -80,7 +91,7 @@ export function SwapTray({
       >
         <span className={styles.triggerLabel}>
           <ArrowLeftRight className={styles.triggerIcon} />
-          Compare {count} alternative{count === 1 ? "" : "s"}
+          {open ? "Hide" : "See"} {count} other option{count === 1 ? "" : "s"}
         </span>
         <ChevronDown className={cn(styles.chevron, open && styles.chevronOpen)} />
       </button>
@@ -103,18 +114,18 @@ export function SwapTray({
                     )}
                     aria-label={`Price change ${formatDelta(alt.priceDelta, currency)}`}
                   >
-                    {formatDelta(alt.priceDelta, currency)}
+                    {priceChangeText(alt.priceDelta, currency)}
                   </Badge>
                   {overCap && (
                     <Badge variant="destructive">
                       <TriangleAlert />
-                      Over hard max
+                      Over your max budget
                     </Badge>
                   )}
                   {alt.changesDates && (
                     <Badge className={styles.datesBadge}>
                       <CalendarClock />
-                      Different dates · re-syncs hotel
+                      Different dates · stay will update
                     </Badge>
                   )}
                 </div>
@@ -142,7 +153,7 @@ export function SwapTray({
                           className={styles.swapButton}
                           aria-label={`Swap ${slotName} to ${alt.title}`}
                         >
-                          Swap to this
+                          Choose this instead
                         </Button>
                       </span>
                     </TooltipTrigger>
@@ -156,7 +167,7 @@ export function SwapTray({
                     onClick={() => onSwap(alt.id)}
                     aria-label={`Swap ${slotName} to ${alt.title}`}
                   >
-                    Swap to this
+                    Choose this instead
                   </Button>
                 )}
               </li>

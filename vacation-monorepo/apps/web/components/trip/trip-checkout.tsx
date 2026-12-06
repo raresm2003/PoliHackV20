@@ -7,15 +7,21 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatDateRange, formatMoney, nightsBetween } from "@/lib/workspace-ops";
 
+/** Service fee charged on top of the booked items (3.5%). */
+export const SERVICE_FEE_RATE = 0.035;
+export const SERVICE_FEE_LABEL = `Service fee (${+(SERVICE_FEE_RATE * 100).toFixed(2)}%)`;
+
 /** What checkout books: the locked flight and stay, plus any locked activities. */
 export function checkoutItems(workspace: TripWorkspaceState) {
   const { flight, accommodation, activities } = workspace.slots;
   const lockedActivities = activities.items.filter((item) => item.locked);
-  const total =
+  const subtotal =
     flight.selected.totalPrice +
     accommodation.selected.totalPrice +
     lockedActivities.reduce((sum, item) => sum + item.estimatedPrice, 0);
-  return { flight: flight.selected, stay: accommodation.selected, activities: lockedActivities, total };
+  const serviceFee = Math.round(subtotal * SERVICE_FEE_RATE * 100) / 100;
+  const total = subtotal + serviceFee;
+  return { flight: flight.selected, stay: accommodation.selected, activities: lockedActivities, subtotal, serviceFee, total };
 }
 
 function Line({ label, detail, price }: { label: string; detail: string; price: string }) {
@@ -36,7 +42,7 @@ export function TripCheckout({ workspace, open, onOpenChange }: {
   onOpenChange: (open: boolean) => void;
 }) {
   const [confirmed, setConfirmed] = useState(false);
-  const { flight, stay, activities, total } = checkoutItems(workspace);
+  const { flight, stay, activities, serviceFee, total } = checkoutItems(workspace);
   const currency = workspace.pricing.currency;
   const money = (value: number) => formatMoney(value, currency);
   const destination = workspace.destinationCity ?? flight.destinationIata;
@@ -69,7 +75,7 @@ export function TripCheckout({ workspace, open, onOpenChange }: {
         ) : (
           <>
             <DialogHeader>
-              <DialogTitle>Checkout · {destination}</DialogTitle>
+              <DialogTitle>Review your {destination} trip</DialogTitle>
               <DialogDescription>
                 {formatDateRange(workspace.selectedDates.start, workspace.selectedDates.end)} · {nights} nights ·{" "}
                 {workspace.intent.party.adults} {workspace.intent.party.adults === 1 ? "adult" : "adults"}
@@ -94,6 +100,7 @@ export function TripCheckout({ workspace, open, onOpenChange }: {
                   price={activity.estimatedPrice === 0 ? "Free" : money(activity.estimatedPrice)}
                 />
               ))}
+              <Line label={SERVICE_FEE_LABEL} detail="Charged on the booking subtotal" price={money(serviceFee)} />
             </ul>
             {workspace.groundTransfer && (
               <p className="px-4 pt-3 text-xs text-muted-foreground">

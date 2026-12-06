@@ -7,7 +7,7 @@ import { SwapTray } from "@/components/swap-tray";
 import { formatDateRange, formatMoney, nightsBetween } from "@/lib/workspace-ops";
 import { stayCard as styles } from "@/styles/trip.styles";
 
-const rating = (s: StayOption) => `★ ${s.rating.toFixed(1)} (${s.reviewCount.toLocaleString("en")})`;
+const rating = (s: StayOption) => `★ ${s.rating.toFixed(1)} (${s.reviewCount.toLocaleString("en")} reviews)`;
 const listingUrl = (s: StayOption) =>
   s.deepLinkUrl ??
   `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${s.name}, ${s.neighborhood}`)}`;
@@ -19,7 +19,9 @@ export function StayCard({ workspace, resyncing, busy, feedback, onSwap, onToggl
   return (
     <SlotCard
       icon={BedDouble}
+      step={2}
       label="Stay"
+      hint={locked ? undefined : "Where you'll sleep. Compare other places below, then lock it in."}
       title={selected.name}
       locked={locked}
       resyncing={resyncing}
@@ -38,7 +40,7 @@ export function StayCard({ workspace, resyncing, busy, feedback, onSwap, onToggl
             tradeoffLabel: alt.tradeoffLabel,
             priceDelta: alt.priceDelta,
             title: alt.name,
-            detail: `${alt.neighborhood} · ${rating(alt)} · ${formatMoney(alt.nightlyPrice, alt.currency)}/night`,
+            detail: `${alt.neighborhood} · ${rating(alt)} · ${formatMoney(alt.nightlyPrice, alt.currency)} per night`,
             price: alt.totalPrice,
           }))}
         />
@@ -48,8 +50,10 @@ export function StayCard({ workspace, resyncing, busy, feedback, onSwap, onToggl
         {selected.neighborhood} · {rating(selected)}
       </p>
       <p className={styles.detail}>
-        {nights(selected)} nights × {formatMoney(selected.nightlyPrice, selected.currency)} ·{" "}
-        {formatDateRange(selected.checkIn, selected.checkOut)}
+        <span className={styles.detailLabel}>Dates</span> {formatDateRange(selected.checkIn, selected.checkOut)}
+      </p>
+      <p className={styles.detail}>
+        {nights(selected)} {nights(selected) === 1 ? "night" : "nights"} × {formatMoney(selected.nightlyPrice, selected.currency)} per night
       </p>
       <a
         href={listingUrl(selected)}
@@ -59,7 +63,10 @@ export function StayCard({ workspace, resyncing, busy, feedback, onSwap, onToggl
       >
         <ExternalLink className="size-3.5" aria-hidden /> View property
       </a>
-      <p className={styles.price}>{formatMoney(selected.totalPrice, selected.currency)}</p>
+      <p className={styles.price}>
+        <span className={styles.priceCaption}>Stay total</span>
+        {formatMoney(selected.totalPrice, selected.currency)}
+      </p>
     </SlotCard>
   );
 }

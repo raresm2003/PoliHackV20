@@ -559,6 +559,30 @@ function hydratePartialStays(
   return { selected, alternatives: alternatives.slice(0, MAX_ALTERNATIVES) };
 }
 
+/**
+ * Why a search produced no bookable trip, in words a traveller can act on,
+ * instead of the curator's internal "no aligned pair" failure.
+ */
+function noTripFoundMessage(params: {
+  originIata: string;
+  destination: string;
+  flightsFound: number;
+  staysFound: number;
+  maxFlightHours?: number;
+}): string {
+  const { originIata, destination, flightsFound, staysFound, maxFlightHours } = params;
+  if (flightsFound === 0) {
+    return `We couldn't find any flights from ${originIata} to ${destination} for those dates. Try different dates, another departure city, or a different destination.`;
+  }
+  if (staysFound === 0) {
+    return `We found flights to ${destination}, but no available places to stay for those dates. Try different dates or a different destination.`;
+  }
+  if (maxFlightHours !== undefined) {
+    return `None of the flights to ${destination} fit your ${maxFlightHours}h maximum flight time with an available stay. Try allowing longer flights or a closer destination.`;
+  }
+  return `We couldn't match a flight with a place to stay in ${destination} on the same dates. Try different dates or a different destination.`;
+}
+
 async function runFullPipeline(params: {
   tripId: string;
   formIntent: Partial<VacationIntent>;
@@ -666,6 +690,18 @@ async function runFullPipeline(params: {
     activities: uniqueActivities,
   });
   emit.stepFinished("feasibility_filtering");
+
+  if (feasibility.alignedPairs.length === 0) {
+    throw new Error(
+      noTripFoundMessage({
+        originIata,
+        destination: primarySlice.destination.city,
+        flightsFound: flights.length,
+        staysFound: stays.length,
+        maxFlightHours: plan.intent.location.maxFlightHours,
+      })
+    );
+  }
 
   // Stage 4: be-3 (Curator Agent)
   emit.stepStarted("curation");

@@ -497,7 +497,7 @@ function useLiveTripWorkspace(): TripWorkspaceApi {
         setStatusSteps((steps) => withStepStatus(steps, event.stepName, "done"));
       },
       onRunErrorEvent: ({ event }) => {
-        setNotice(`The trip agent hit an error: ${event.message}`);
+        setNotice(event.message);
       },
     });
     return unsubscribe;
@@ -530,7 +530,7 @@ function useLiveTripWorkspace(): TripWorkspaceApi {
         await copilotkit.runAgent({ agent, forwardedProps: { command: { type: kind } } });
         return true;
       } catch (error) {
-        setNotice(`The trip agent hit an error: ${errorMessage(error)}`);
+        setNotice(errorMessage(error));
         return false;
       } finally {
         setRunKind((current) => (current === kind ? null : current));

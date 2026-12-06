@@ -32,7 +32,7 @@ test("3-act demo: plan, instant swap, locked-slot re-roll", async ({ page }) => 
   const flight = page.getByTestId("slot-card-flight");
   const before = euros(await total.textContent());
 
-  await stay.getByRole("button", { name: /Compare 3 alternatives/ }).click();
+  await stay.getByRole("button", { name: /See 3 other options/ }).click();
   const valuePick = stay.getByRole("listitem").filter({ hasText: "Value Pick" });
   await expect(valuePick.getByLabel("Price change -€160")).toBeVisible();
   await valuePick.getByRole("button", { name: /^Swap stay to / }).click();
@@ -46,7 +46,7 @@ test("3-act demo: plan, instant swap, locked-slot re-roll", async ({ page }) => 
   await flight.getByRole("button", { name: "Lock Flight" }).click();
   await expect(flight).toHaveAttribute("data-locked", "true");
 
-  await flight.getByRole("button", { name: /Compare 3 alternatives/ }).click();
+  await flight.getByRole("button", { name: /See 3 other options/ }).click();
   const flightSwaps = flight.getByRole("button", { name: /^Swap flight to / });
   await expect(flightSwaps).toHaveCount(3);
   for (const button of await flightSwaps.all()) {

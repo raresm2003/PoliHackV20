@@ -75,10 +75,11 @@ export const styles = {
   // Intent bar
   bar: "z-20 flex flex-col border-b border-border bg-background",
   form: "flex flex-wrap items-stretch border-b border-border lg:flex-nowrap",
-  brand: "flex shrink-0 items-center px-4 py-3 sm:px-6 sm:pr-5 lg:border-r lg:border-border",
-  brandIcon: "hidden",
+  brand: "flex shrink-0 items-center gap-2.5 px-4 py-3 sm:px-6 sm:pr-5 lg:border-r lg:border-border",
+  brandIcon: "size-9 shrink-0 rounded-lg",
   brandText:
-    "text-xl leading-tight font-semibold whitespace-nowrap text-foreground",
+    "text-xl leading-tight font-semibold tracking-tight whitespace-nowrap text-foreground",
+  brandAccent: "text-gold-dark",
   segmentsBar:
     "order-last flex w-full min-w-0 items-stretch overflow-x-auto border-t border-border [scrollbar-width:none] *:shrink-0 lg:order-none lg:w-auto lg:flex-1 lg:border-t-0 lg:*:shrink",
   segmentSeparator: "h-auto bg-border",

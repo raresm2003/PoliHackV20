@@ -6,10 +6,12 @@ export const slotCard = {
   description:
     "flex flex-wrap items-center gap-2 text-sm font-medium text-muted-foreground",
   descriptionIcon: "hidden",
+  step: "rounded-md bg-secondary px-2 py-0.5 text-xs font-semibold tracking-wide text-gold-dark uppercase",
   lockedBadge:
-    "h-auto gap-1.5 rounded-md border-0 bg-secondary px-2 py-0.5 text-xs font-semibold text-gold-dark [&>svg]:hidden",
+    "h-auto gap-1.5 rounded-md border-0 bg-success/10 px-2 py-0.5 text-xs font-semibold text-success [&>svg]:hidden",
   title: "font-sans text-2xl leading-tight font-semibold text-balance",
-  lockButton: "",
+  hint: "text-sm text-muted-foreground",
+  lockButton: "h-8 rounded-full px-3.5 text-sm font-semibold",
   // Content: detail lines on the left, the price pinned top-right beside them.
   content:
     "flex flex-col gap-2 @3xl:grid @3xl:grid-cols-[minmax(0,1fr)_auto] @3xl:content-start @3xl:gap-x-8 @3xl:gap-y-2",
@@ -46,7 +48,7 @@ export const swapTray = {
   detailRow: "flex items-end justify-between gap-4",
   detailText: "flex min-w-0 flex-col gap-0.5",
   detailTitle: "truncate text-base font-semibold",
-  detailSub: "truncate text-sm text-muted-foreground",
+  detailSub: "text-sm text-muted-foreground",
   detailPrice: "shrink-0 text-lg font-semibold tabular-nums",
   disabledWrap: "w-full rounded-full",
   swapButton: "h-9 w-full rounded-full text-sm font-semibold",
@@ -63,13 +65,21 @@ export const archetype = {
 const slotPrice =
   "pt-2 text-[1.75rem] leading-tight font-semibold tabular-nums @3xl:col-start-2 @3xl:row-span-2 @3xl:row-start-1 @3xl:pt-0 @3xl:text-right";
 
+const slotDetail = "flex items-center gap-1.5 text-[0.95rem] text-foreground/80";
+const slotDetailLabel = "font-medium text-muted-foreground";
+const slotPriceCaption = "block text-xs font-medium tracking-wide text-muted-foreground uppercase";
+
 export const flightCard = {
-  detail: "flex items-center gap-1.5 text-sm text-muted-foreground",
+  detail: slotDetail,
+  detailLabel: slotDetailLabel,
+  priceCaption: slotPriceCaption,
   price: slotPrice,
 } as const;
 
 export const stayCard = {
-  detail: "flex items-center gap-1.5 text-sm text-muted-foreground",
+  detail: slotDetail,
+  detailLabel: slotDetailLabel,
+  priceCaption: slotPriceCaption,
   price: slotPrice,
 } as const;
 
@@ -80,13 +90,13 @@ export const activitiesCard = {
   item: "flex items-start gap-3 border-b border-border py-3 last:border-b-0 @3xl:[&:nth-child(4n)]:border-b-0",
   rank: "mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-semibold tabular-nums text-muted-foreground",
   body: "flex min-w-0 flex-1 flex-col gap-0.5",
-  name: "truncate text-sm font-medium text-foreground",
+  name: "line-clamp-2 text-[0.95rem] font-medium text-foreground",
   meta: "flex items-center gap-1.5 text-xs text-muted-foreground",
   metaIcon: "size-3.5 shrink-0",
   price: "shrink-0 text-sm font-medium tabular-nums text-foreground",
   itemLocked: "-mx-2 rounded-md bg-secondary px-2",
   rankLocked: "bg-gold-dark text-primary-foreground",
-  lockButton: "-my-1 shrink-0",
+  lockButton: "-my-0.5 h-8 w-[5.5rem] shrink-0 rounded-full text-sm font-semibold",
 } as const;
 
 export const tripCanvas = {
@@ -94,23 +104,29 @@ export const tripCanvas = {
     "@container min-h-0 min-w-0 flex-1 overflow-y-auto bg-background px-6 py-8 sm:px-10",
 
   // Budget summary
-  budgetContent: "flex flex-col gap-4 px-6",
-  budgetTop: "flex flex-wrap items-end justify-between gap-x-8 gap-y-4",
+  budgetContent: "flex flex-col gap-5 px-6",
+  budgetTop: "flex flex-wrap items-end justify-between gap-x-8 gap-y-3",
+  budgetIntro: "flex flex-col gap-1",
+  budgetHeading: "text-lg font-semibold text-primary-foreground",
+  budgetSub: "text-sm text-primary-foreground/70",
   budgetBreakdown:
-    "flex flex-wrap items-baseline gap-x-8 gap-y-2 text-sm text-primary-foreground/85",
+    "grid grid-cols-2 gap-x-6 gap-y-3 border-y border-primary-foreground/15 py-4 text-sm text-primary-foreground/75 @2xl:grid-cols-4",
+  budgetLine: "flex flex-col gap-0.5",
   budgetValue:
-    "ml-2 text-lg font-semibold text-primary-foreground tabular-nums",
-  budgetTotalWrap: "flex items-baseline gap-4",
+    "text-lg font-semibold text-primary-foreground tabular-nums",
+  budgetTotalWrap: "flex flex-col items-start gap-1 @xl:items-end",
+  budgetTotalLabel: "text-xs font-semibold tracking-wide text-primary-foreground/70 uppercase",
   budgetRemaining: "text-sm",
-  budgetRemainingOver: "text-destructive-on-dark",
-  budgetRemainingUnder: "text-primary-foreground/85",
+  budgetRemainingOver: "font-medium text-destructive-on-dark",
+  budgetRemainingUnder: "font-medium text-gold-light",
   budgetTotal:
     "text-4xl leading-none font-semibold text-gold-light tabular-nums",
-  budgetBar: "relative h-1 rounded-full bg-primary-foreground/25",
+  budgetBar: "relative h-1.5 rounded-full bg-primary-foreground/25",
   budgetBarFillOk: "h-full rounded-full bg-gold-light transition-[width] motion-reduce:transition-none",
   budgetBarFillOver: "h-full rounded-full bg-destructive-on-dark transition-[width] motion-reduce:transition-none",
-  budgetTargetMark: "absolute -top-1 h-3 w-px bg-primary-foreground",
-  budgetFooter: "flex justify-between gap-4 text-sm text-primary-foreground/85",
+  budgetTargetMark: "absolute -top-1 h-3.5 w-px bg-primary-foreground",
+  budgetFooter: "flex flex-wrap justify-between gap-x-4 gap-y-1 text-sm text-primary-foreground/85",
+  budgetLimits: "flex gap-4",
   budgetHardMaxOver: "font-medium text-destructive-on-dark",
 
   // Search progress
@@ -129,7 +145,13 @@ export const tripCanvas = {
   emptyHeading:
     "font-heading text-[clamp(2.5rem,5cqi,3.25rem)] leading-[1.12] font-normal text-balance",
   emptyText:
-    "max-w-[48ch] text-base leading-relaxed text-muted-foreground [&_b]:font-semibold [&_b]:text-primary",
+    "max-w-[62ch] text-lg leading-relaxed text-muted-foreground [&_b]:font-semibold [&_b]:text-primary",
+  howList: "mt-6 grid w-full gap-4 @3xl:grid-cols-3",
+  howItem: "flex flex-col gap-1.5 rounded-xl border border-border bg-card p-5",
+  howIcon: "mb-2 flex size-10 items-center justify-center rounded-full bg-dark-surface text-gold-light",
+  howStep: "text-xs font-semibold tracking-wide text-gold-dark uppercase",
+  howTitle: "text-lg font-semibold text-foreground",
+  howText: "text-sm leading-relaxed text-muted-foreground",
 
   // The budget card is a direct child; the itinerary cards sit inside the slot stack.
   canvasWrap:
@@ -160,6 +182,10 @@ export const tripCanvas = {
   checkoutBar:
     "flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-card px-6 py-4",
   checkoutText: "text-sm text-muted-foreground",
-  checkoutTextReady: "text-sm font-medium text-foreground",
+  checkoutTextReady: "text-base font-medium text-foreground",
+  checkoutChecklistWrap: "flex flex-col gap-2",
+  checkoutChecklist: "flex flex-wrap gap-x-6 gap-y-1",
+  checkoutStep: "flex items-center gap-2 text-sm text-muted-foreground",
+  checkoutStepDone: "font-medium text-success",
   checkoutButton: "h-10 rounded-full px-6 text-sm font-semibold",
 } as const;

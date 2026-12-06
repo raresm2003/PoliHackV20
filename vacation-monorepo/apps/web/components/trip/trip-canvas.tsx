@@ -1,13 +1,13 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { Circle, CircleCheck, CloudRain, Info, LoaderCircle, Lock, Sun, TrainFront } from "lucide-react";
+import { ArrowLeftRight, Circle, CircleCheck, CloudRain, Info, LoaderCircle, Lock, Search, Sun, TrainFront } from "lucide-react";
 import { isCheckoutReady, isWithinForecastHorizon, type TripWorkspaceState } from "@vacation/contracts";
 import { ActivitiesCard } from "@/components/activities-card";
 import { FlightCard } from "@/components/flight-card";
 import type { SlotCardProps } from "@/components/slot-card";
 import { StayCard } from "@/components/stay-card";
-import { TripCheckout, checkoutItems } from "@/components/trip/trip-checkout";
+import { SERVICE_FEE_LABEL, TripCheckout, checkoutItems } from "@/components/trip/trip-checkout";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -23,7 +23,7 @@ import { tripCanvas as styles } from "@/styles/trip.styles";
  */
 function bookedPricing(workspace: TripWorkspaceState) {
   const { pricing, intent } = workspace;
-  const { activities, total } = checkoutItems(workspace);
+  const { activities, serviceFee, total } = checkoutItems(workspace);
   const round = (value: number) => Math.round(value * 100) / 100;
   const activitiesTotal = round(activities.reduce((sum, item) => sum + item.estimatedPrice, 0));
   const grandTotal = round(total);
@@ -32,6 +32,7 @@ function bookedPricing(workspace: TripWorkspaceState) {
   return {
     ...pricing,
     activitiesTotal,
+    serviceFee: round(serviceFee),
     grandTotal,
     remainingBudget: reference !== undefined ? round(reference - grandTotal) : undefined,
     withinHardMax: hardMax !== undefined ? grandTotal <= hardMax : true,
@@ -45,47 +46,70 @@ function BudgetSummary({ workspace }: { workspace: TripWorkspaceState }) {
   const scale = Math.max(hardMax ?? 0, target ?? 0, pricing.grandTotal) || 1;
   const pct = (value: number) => `${Math.min(100, (value / scale) * 100)}%`;
   const money = (value: number) => formatMoney(value, pricing.currency);
+  const lines = [
+    { label: "Flight", value: pricing.flightsTotal },
+    { label: "Stay", value: pricing.stayTotal },
+    { label: "Activities", value: pricing.activitiesTotal },
+    { label: SERVICE_FEE_LABEL, value: pricing.serviceFee },
+  ];
 
   return (
     <Card>
       <CardContent className={styles.budgetContent}>
         <div className={styles.budgetTop}>
-          <div className={styles.budgetBreakdown}>
-            <span>Flights <b className={styles.budgetValue}>{money(pricing.flightsTotal)}</b></span>
-            <span>Stay <b className={styles.budgetValue}>{money(pricing.stayTotal)}</b></span>
-            <span>Activities <b className={styles.budgetValue}>{money(pricing.activitiesTotal)}</b></span>
+          <div className={styles.budgetIntro}>
+            <h2 className={styles.budgetHeading}>What this trip costs</h2>
+            <p className={styles.budgetSub}>Activities count only once you add them.</p>
           </div>
           <div className={styles.budgetTotalWrap}>
-            {pricing.remainingBudget !== undefined && (
-              <span className={cn(styles.budgetRemaining, pricing.remainingBudget < 0 ? styles.budgetRemainingOver : styles.budgetRemainingUnder)}>
-                {pricing.remainingBudget < 0
-                  ? `${money(-pricing.remainingBudget)} over target`
-                  : `${money(pricing.remainingBudget)} under target`}
-              </span>
-            )}
+            <span className={styles.budgetTotalLabel}>Total</span>
             <span className={styles.budgetTotal} data-testid="grand-total">
               {money(pricing.grandTotal)}
             </span>
           </div>
         </div>
 
-        <div className={styles.budgetBar}>
-          <div
-            className={pricing.withinHardMax ? styles.budgetBarFillOk : styles.budgetBarFillOver}
-            style={{ width: pct(pricing.grandTotal) }}
-          />
-          {target !== undefined && (
-            <span className={styles.budgetTargetMark} style={{ left: pct(target) }} />
-          )}
-        </div>
-        <div className={styles.budgetFooter}>
-          <span>{target !== undefined ? `Target ${money(target)}` : "No target"}</span>
-          {hardMax !== undefined && (
-            <span className={cn(!pricing.withinHardMax && styles.budgetHardMaxOver)}>
-              {pricing.withinHardMax ? "Hard max" : "Over hard max"} {money(hardMax)}
-            </span>
-          )}
-        </div>
+        <dl className={styles.budgetBreakdown}>
+          {lines.map((line) => (
+            <div key={line.label} className={styles.budgetLine}>
+              <dt>{line.label}</dt>
+              <dd className={styles.budgetValue}>{money(line.value)}</dd>
+            </div>
+          ))}
+        </dl>
+
+        {(target !== undefined || hardMax !== undefined) && (
+          <>
+            <div className={styles.budgetBar}>
+              <div
+                className={pricing.withinHardMax ? styles.budgetBarFillOk : styles.budgetBarFillOver}
+                style={{ width: pct(pricing.grandTotal) }}
+              />
+              {target !== undefined && (
+                <span className={styles.budgetTargetMark} style={{ left: pct(target) }} />
+              )}
+            </div>
+            <div className={styles.budgetFooter}>
+              {pricing.remainingBudget !== undefined ? (
+                <span className={cn(pricing.remainingBudget < 0 ? styles.budgetRemainingOver : styles.budgetRemainingUnder)}>
+                  {pricing.remainingBudget < 0
+                    ? `${money(-pricing.remainingBudget)} over your ${target !== undefined ? "budget" : "maximum"}`
+                    : `${money(pricing.remainingBudget)} left in your ${target !== undefined ? "budget" : "maximum"}`}
+                </span>
+              ) : (
+                <span />
+              )}
+              <span className={styles.budgetLimits}>
+                {target !== undefined && <span>Your budget {money(target)}</span>}
+                {hardMax !== undefined && (
+                  <span className={cn(!pricing.withinHardMax && styles.budgetHardMaxOver)}>
+                    {pricing.withinHardMax ? "Maximum" : "Over your maximum of"} {money(hardMax)}
+                  </span>
+                )}
+              </span>
+            </div>
+          </>
+        )}
       </CardContent>
     </Card>
   );
@@ -98,13 +122,28 @@ function CheckoutBar({ workspace }: { workspace: TripWorkspaceState }) {
   const { flight, accommodation } = workspace.slots;
 
   if (!ready) {
-    const missing = [!flight.locked && "flight", !accommodation.locked && "stay"].filter(Boolean).join(" and ");
+    const steps = [
+      { label: "Flight", done: flight.locked },
+      { label: "Stay", done: accommodation.locked },
+    ];
     return (
       <div className={styles.checkoutBar}>
-        <span className={styles.checkoutText}>
-          <Lock className="mr-2 inline size-4 align-[-3px]" />
-          Lock your {missing} to check out. Lock any activities you want to book too.
-        </span>
+        <div className={styles.checkoutChecklistWrap}>
+          <span className={styles.checkoutTextReady}>Ready to book? Lock in these first:</span>
+          <ul className={styles.checkoutChecklist}>
+            {steps.map((step) => (
+              <li key={step.label} className={cn(styles.checkoutStep, step.done && styles.checkoutStepDone)}>
+                {step.done ? <CircleCheck className="size-4" /> : <Circle className="size-4" />}
+                {step.label}
+                {step.done ? " locked in" : ""}
+              </li>
+            ))}
+          </ul>
+        </div>
+        <Button type="button" className={styles.checkoutButton} disabled>
+          <Lock />
+          Book trip
+        </Button>
       </div>
     );
   }
@@ -113,10 +152,11 @@ function CheckoutBar({ workspace }: { workspace: TripWorkspaceState }) {
   return (
     <div className={styles.checkoutBar}>
       <span className={styles.checkoutTextReady}>
-        Flight and stay locked{activities.length > 0 ? `, plus ${activities.length} ${activities.length === 1 ? "activity" : "activities"}` : ""}.
+        <CircleCheck className="mr-2 inline size-4 align-[-3px] text-success" />
+        All set: flight and stay locked in{activities.length > 0 ? `, plus ${activities.length} ${activities.length === 1 ? "activity" : "activities"}` : ""}.
       </span>
       <Button type="button" className={styles.checkoutButton} onClick={() => setOpen(true)}>
-        Checkout · {formatMoney(total, workspace.pricing.currency)}
+        Book trip · {formatMoney(total, workspace.pricing.currency)}
       </Button>
       <TripCheckout workspace={workspace} open={open} onOpenChange={setOpen} />
     </div>
@@ -128,7 +168,7 @@ function SearchProgress({ steps }: { steps: StatusStep[] }) {
     <Card className={styles.searchCard}>
       <CardHeader>
         <CardTitle>Planning your trip</CardTitle>
-        <CardDescription>Checking every date in your window.</CardDescription>
+        <CardDescription>We&apos;re checking every possible date to find you the best deal. This takes a few seconds.</CardDescription>
       </CardHeader>
       <CardContent>
         <ol className={styles.searchList}>
@@ -153,6 +193,24 @@ function SearchProgress({ steps }: { steps: StatusStep[] }) {
   );
 }
 
+const HOW_IT_WORKS = [
+  {
+    icon: Search,
+    title: "Tell us your trip",
+    text: "Fill in where you're leaving from, where and when you'd like to go, and your budget. Or pick one of the examples.",
+  },
+  {
+    icon: ArrowLeftRight,
+    title: "Compare and choose",
+    text: "We pick the best flight, stay and things to do. Not quite right? Each one has other options to choose from.",
+  },
+  {
+    icon: Lock,
+    title: "Lock in and book",
+    text: "Lock in the flight and stay you like, add any activities, and book everything in one go.",
+  },
+];
+
 function EmptyState({ notice }: { notice: string | null }) {
   return (
     <div className={styles.empty}>
@@ -165,9 +223,20 @@ function EmptyState({ notice }: { notice: string | null }) {
       <Sun className={styles.emptyIcon} />
       <h2 className={styles.emptyHeading}>Where should we go?</h2>
       <p className={styles.emptyText}>
-        Describe the trip in the bar above and press <b>Find Best Trip</b>. You&apos;ll get the best pick plus three
-        trade-offs for every part of it.
+        Plan your whole trip in a minute. Fill in the bar above and press <b>Find Best Trip</b>.
       </p>
+      <ol className={styles.howList} aria-label="How it works">
+        {HOW_IT_WORKS.map((item, index) => (
+          <li key={item.title} className={styles.howItem}>
+            <span className={styles.howIcon}>
+              <item.icon className="size-5" />
+            </span>
+            <span className={styles.howStep}>Step {index + 1}</span>
+            <span className={styles.howTitle}>{item.title}</span>
+            <span className={styles.howText}>{item.text}</span>
+          </li>
+        ))}
+      </ol>
     </div>
   );
 }
@@ -232,7 +301,7 @@ export function TripCanvas({
           <div className={styles.headerLeft}>
             <h1 className={styles.heading}>
               {workspace.destinationCity ?? slots.flight.selected.destinationIata} · {formatDateRange(selectedDates.start, selectedDates.end)}
-              <span className={styles.headingNights}>{nights} nights</span>
+              <span className={styles.headingNights}>{nights} {nights === 1 ? "night" : "nights"}</span>
             </h1>
             <p className={styles.rationale}>{workspace.windowRationale}</p>
           </div>
@@ -240,7 +309,7 @@ export function TripCanvas({
             {forecast && (
               <Badge variant="secondary" className={styles.weatherBadge} title={forecast.summary}>
                 <WeatherIcon className={styles.weatherBadgeIcon} />
-                {forecast.avgTempC}°C · {forecast.rainChancePct}% rain
+                Around {forecast.avgTempC}°C · {forecast.rainChancePct}% chance of rain
               </Badge>
             )}
           </div>
