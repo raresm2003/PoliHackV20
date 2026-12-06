@@ -232,7 +232,8 @@ export function createMcpTravelTools(
         {
           cityName: resolveCity(destination, destinationIata),
           ...(tags && tags.length > 0 ? { tags } : {}),
-          maxResults: 10,
+          // Room for a full list of 8 plus 8 fresh ones when the user asks again.
+          maxResults: 20,
         },
         envelope(z.array(ActivityOptionSchema))
       );

@@ -188,6 +188,9 @@ function makeStays(): StayOption[] {
   ];
 }
 
+/** food/coast tag matches first (in provider order), then the rest. */
+const ACTIVITY_RANKING = ["act_food", "act_sail", "act_market", "act_wine", "act_tiles"];
+
 function makeActivities(): ActivityOption[] {
   return [
     {
@@ -304,24 +307,6 @@ describe("curateWorkspace", () => {
           tradeoffLabel: "Coastal Cascais lodge",
         },
       ],
-      primaryActivityIds: ["act_food", "act_sail"],
-      activityAlternatives: [
-        {
-          id: "act_market",
-          tradeoffArchetype: "value",
-          tradeoffLabel: "Low-cost viewpoints & market",
-        },
-        {
-          id: "act_wine",
-          tradeoffArchetype: "comfort",
-          tradeoffLabel: "Private sommelier tasting",
-        },
-        {
-          id: "act_tiles",
-          tradeoffArchetype: "wildcard",
-          tradeoffLabel: "Indoor tile workshop",
-        },
-      ],
       windowRationale:
         "May 11-15 pairs a direct flight with a central Chiado boutique stay under your target budget.",
     });
@@ -350,19 +335,19 @@ describe("curateWorkspace", () => {
     });
     expect(workspace.slots.flight.selected.id).toBe("flt_main");
     expect(workspace.slots.accommodation.selected.id).toBe("stay_chiado");
-    expect(workspace.slots.activities.selected.category).toBe("curated-bundle");
-    expect(workspace.slots.activities.selected.estimatedPrice).toBe(170.5);
+    // Activities: a ranked list (interest matches first), no bundle, no alternatives.
+    expect(workspace.slots.activities.items.map((a) => a.id)).toEqual(ACTIVITY_RANKING);
 
     // Exact pricing totals
-    // 420.5 + 640 + 170.5 = 1231
+    // 420.5 + 640 + (90 + 80.5 + 240 + 30 + 110) = 1611
     expect(workspace.pricing.flightsTotal).toBe(420.5);
     expect(workspace.pricing.stayTotal).toBe(640);
-    expect(workspace.pricing.activitiesTotal).toBe(170.5);
-    expect(workspace.pricing.grandTotal).toBe(1231);
-    expect(workspace.pricing.remainingBudget).toBe(169); // target 1400 - 1231
+    expect(workspace.pricing.activitiesTotal).toBe(550.5);
+    expect(workspace.pricing.grandTotal).toBe(1611);
+    expect(workspace.pricing.remainingBudget).toBe(-211); // target 1400 - 1611
     expect(workspace.pricing.withinHardMax).toBe(true);
 
-    // Exact priceDelta checks across all 3 slots
+    // Exact priceDelta checks for flight and stay
     expect(workspace.slots.flight.alternatives.map((a) => a.priceDelta)).toEqual([
       -130.51, // 289.99 - 420.50
       140.25, // 560.75 - 420.50
@@ -374,13 +359,6 @@ describe("curateWorkspace", () => {
       -200, // 440 - 640
       280, // 920 - 640
       -40, // 600 - 640
-    ]);
-    expect(
-      workspace.slots.activities.alternatives.map((a) => a.priceDelta)
-    ).toEqual([
-      -140.5, // 30 - 170.5
-      69.5, // 240 - 170.5
-      -60.5, // 110 - 170.5
     ]);
   });
 
@@ -422,19 +400,6 @@ describe("curateWorkspace", () => {
           tradeoffLabel: "Fake stay",
         },
       ],
-      primaryActivityIds: ["act_nonexistent", "act_food", "act_food"],
-      activityAlternatives: [
-        {
-          id: "act_food", // overlaps with primaryActivityIds -> must be excluded!
-          tradeoffArchetype: "value",
-          tradeoffLabel: "Overlap",
-        },
-        {
-          id: "act_fake",
-          tradeoffArchetype: "comfort",
-          tradeoffLabel: "Fake",
-        },
-      ],
       windowRationale: "Fallback alignment test.",
     });
 
@@ -474,12 +439,8 @@ describe("curateWorkspace", () => {
     );
     expect(stayAltIds).not.toContain("stay_fake");
 
-    // Activity alternatives: must not contain any activity bundled into primary ("act_food")
-    const actAltIds = workspace.slots.activities.alternatives.map((a) => a.id);
-    expect(actAltIds).toHaveLength(3);
-    expect(new Set(actAltIds).size).toBe(3);
-    expect(actAltIds).not.toContain("act_food");
-    expect(actAltIds).not.toContain("act_fake");
+    // Activities never depend on LLM picks: same ranked list, no duplicates.
+    expect(workspace.slots.activities.items.map((a) => a.id)).toEqual(ACTIVITY_RANKING);
   });
 
   it("recalculates priceDelta accurately even when primary falls back to another aligned pair", async () => {
@@ -496,8 +457,6 @@ describe("curateWorkspace", () => {
       flightAlternatives: [],
       primaryStayId: "stay_nonexistent",
       stayAlternatives: [],
-      primaryActivityIds: ["act_market", "act_tiles"],
-      activityAlternatives: [],
       windowRationale: "Fallback recalculation test.",
     });
 
@@ -522,13 +481,6 @@ describe("curateWorkspace", () => {
       );
     }
 
-    const selectedActPrice = workspace.slots.activities.selected.estimatedPrice;
-    expect(selectedActPrice).toBe(140); // 30 + 110
-    for (const alt of workspace.slots.activities.alternatives) {
-      expect(alt.priceDelta).toBe(
-        Math.round((alt.estimatedPrice - selectedActPrice + Number.EPSILON) * 100) /
-          100
-      );
-    }
+    expect(workspace.pricing.activitiesTotal).toBe(550.5);
   });
 });

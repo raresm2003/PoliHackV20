@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { VacationIntentSchema } from "./intent.js";
 import {
-  ActivityAlternativeSchema,
   ActivityOptionSchema,
   FlightAlternativeSchema,
   FlightOptionSchema,
@@ -37,9 +36,15 @@ export const AccommodationSlotSchema = z.object({
   locked: z.boolean(),
 });
 
+/** How many activities the trip shows: a ranked list, best match first. */
+export const MAX_ACTIVITIES = 8;
+
+/**
+ * Activities are a ranked list of the city's best matches for the traveller,
+ * not a single pick with alternatives.
+ */
 export const ActivitiesSlotSchema = z.object({
-  selected: ActivityOptionSchema,
-  alternatives: z.array(ActivityAlternativeSchema).max(3),
+  items: z.array(ActivityOptionSchema).min(1).max(MAX_ACTIVITIES),
   locked: z.boolean(),
 });
 

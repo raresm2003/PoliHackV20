@@ -1,9 +1,8 @@
 import {
+  MAX_ACTIVITIES,
   TradeoffArchetypeSchema,
   TripWorkspaceStateSchema,
   recalculateWorkspacePricing,
-  roundCurrency,
-  type ActivityAlternative,
   type ActivityOption,
   type FlightAlternative,
   type FlightOption,
@@ -38,10 +37,6 @@ export const CuratorSelectionSchema = z.object({
   flightAlternatives: z.array(CuratorAlternativePickSchema).max(MAX_ALTERNATIVES),
   primaryStayId: z.string().min(1),
   stayAlternatives: z.array(CuratorAlternativePickSchema).max(MAX_ALTERNATIVES),
-  primaryActivityIds: z.array(z.string().min(1)).min(2).max(4),
-  activityAlternatives: z
-    .array(CuratorAlternativePickSchema)
-    .max(MAX_ALTERNATIVES),
   windowRationale: z.string().trim().min(1),
 });
 
@@ -88,50 +83,6 @@ function inferDataSource(
     stays.some((s) => s.provider === "liteapi") ||
     activities.some((a) => a.provider === "geoapify");
   return hasLive ? "live" : "mock";
-}
-
-function bundlePrimaryActivities(items: ActivityOption[]): ActivityOption {
-  if (items.length === 1) {
-    return items[0]!;
-  }
-
-  const first = items[0]!;
-  const allGeoapify = items.every((item) => item.provider === "geoapify");
-  const neighborhoods = [...new Set(items.map((item) => item.neighborhood))];
-  const allIndoor = items.every((item) => item.weatherFriendly === "indoor");
-  const allOutdoor = items.every((item) => item.weatherFriendly === "outdoor");
-
-  const weatherFriendly = allIndoor
-    ? "indoor"
-    : allOutdoor
-      ? "outdoor"
-      : "both";
-
-  const totalDuration = roundCurrency(
-    items.reduce((sum, item) => sum + item.durationHours, 0)
-  );
-  const totalPrice = roundCurrency(
-    items.reduce((sum, item) => sum + item.estimatedPrice, 0)
-  );
-
-  return {
-    id: `bundle_${items.map((item) => item.id).join("_")}`,
-    provider: allGeoapify ? "geoapify" : first.provider,
-    name: items.map((item) => item.name).join(" + "),
-    category: "curated-bundle",
-    neighborhood: neighborhoods.join(", "),
-    durationHours: totalDuration > 0 ? totalDuration : 1,
-    estimatedPrice: totalPrice,
-    currency: first.currency,
-    weatherFriendly,
-    description: `${items.length} curated experiences: ${items
-      .map(
-        (item) =>
-          `${item.name} (${item.durationHours}h, ${item.currency} ${item.estimatedPrice})`
-      )
-      .join("; ")}.`,
-    ...(first.coordinates ? { coordinates: first.coordinates } : {}),
-  };
 }
 
 function hydrateFlightAlternatives(
@@ -329,130 +280,6 @@ function hydrateStayAlternatives(
   return result.slice(0, MAX_ALTERNATIVES);
 }
 
-function hydrateActivities(
-  selectedPrimaryIds: string[],
-  picks: CuratorAlternativePick[],
-  feasibleActivities: ActivityOption[],
-  activityById: Map<string, ActivityOption>
-): { primary: ActivityOption; alternatives: ActivityAlternative[] } {
-  const primaryItems: ActivityOption[] = [];
-  const primaryIds = new Set<string>();
-
-  for (const id of selectedPrimaryIds) {
-    const candidate = activityById.get(id);
-    if (!candidate || primaryIds.has(candidate.id)) {
-      continue;
-    }
-    primaryIds.add(candidate.id);
-    primaryItems.push(candidate);
-  }
-
-  // Ensure at least 1 (preferring 2 when enough candidates exist) primary activities
-  const minPrimaryTarget = feasibleActivities.length >= 4 ? 2 : 1;
-  if (primaryItems.length < minPrimaryTarget) {
-    for (const candidate of feasibleActivities) {
-      if (primaryItems.length >= minPrimaryTarget) break;
-      if (primaryIds.has(candidate.id)) continue;
-      primaryIds.add(candidate.id);
-      primaryItems.push(candidate);
-    }
-  }
-
-  const primary = bundlePrimaryActivities(primaryItems);
-
-  const seenAltIds = new Set<string>(primaryIds);
-  const alternatives: ActivityAlternative[] = [];
-
-  for (const pick of picks) {
-    if (alternatives.length >= MAX_ALTERNATIVES) {
-      break;
-    }
-    const candidate = activityById.get(pick.id);
-    if (!candidate || seenAltIds.has(candidate.id)) {
-      continue;
-    }
-    seenAltIds.add(candidate.id);
-    alternatives.push({
-      ...candidate,
-      tradeoffArchetype: pick.tradeoffArchetype,
-      tradeoffLabel: normalizeLabel(
-        pick.tradeoffLabel,
-        "Alternative activity"
-      ),
-      priceDelta: 0,
-    });
-  }
-
-  const remaining = feasibleActivities.filter((a) => !seenAltIds.has(a.id));
-  const usedArchetypes = new Set(
-    alternatives.map((alt) => alt.tradeoffArchetype)
-  );
-  const missingArchetypes = ARCHETYPES.filter((a) => !usedArchetypes.has(a));
-
-  const pickByArchetype = (
-    archetype: TradeoffArchetype
-  ): { activity: ActivityOption; label: string } | undefined => {
-    const pool = remaining.filter((a) => !seenAltIds.has(a.id));
-    if (pool.length === 0) return undefined;
-
-    if (archetype === "value") {
-      const sorted = [...pool].sort(
-        (a, b) => a.estimatedPrice - b.estimatedPrice
-      );
-      return { activity: sorted[0]!, label: "Lower-cost experience" };
-    }
-    if (archetype === "comfort") {
-      const sorted = [...pool].sort(
-        (a, b) => b.estimatedPrice - a.estimatedPrice
-      );
-      return { activity: sorted[0]!, label: "Premium experience" };
-    }
-    const distinctCategory = pool.find(
-      (a) => a.weatherFriendly === "indoor" || a.category !== primary.category
-    );
-    const chosen = distinctCategory ?? pool[0]!;
-    return {
-      activity: chosen,
-      label:
-        chosen.weatherFriendly === "indoor"
-          ? "Indoor backup option"
-          : "Different activity style",
-    };
-  };
-
-  for (const archetype of missingArchetypes) {
-    if (alternatives.length >= MAX_ALTERNATIVES) break;
-    const match = pickByArchetype(archetype);
-    if (!match) break;
-    seenAltIds.add(match.activity.id);
-    alternatives.push({
-      ...match.activity,
-      tradeoffArchetype: archetype,
-      tradeoffLabel: match.label,
-      priceDelta: 0,
-    });
-  }
-
-  for (const candidate of remaining) {
-    if (alternatives.length >= MAX_ALTERNATIVES) break;
-    if (seenAltIds.has(candidate.id)) continue;
-    seenAltIds.add(candidate.id);
-    const fallbackArchetype =
-      ARCHETYPES[alternatives.length % ARCHETYPES.length] ?? "value";
-    alternatives.push({
-      ...candidate,
-      tradeoffArchetype: fallbackArchetype,
-      tradeoffLabel: "Alternative activity",
-      priceDelta: 0,
-    });
-  }
-
-  return {
-    primary,
-    alternatives: alternatives.slice(0, MAX_ALTERNATIVES),
-  };
-}
-
 /**
  * Curates a complete TripWorkspaceState using ID-only LLM selection followed
  * by deterministic hydration, alignment guards, and exact pricing calculation.
@@ -492,13 +319,12 @@ export async function curateWorkspace(
     "You are a precision travel Curator. Select ONLY verified IDs and short tradeoff labels—NEVER output raw prices, totals, or timestamps.",
     "RULES:",
     "1. primaryFlightId and primaryStayId MUST come from the provided alignedPairs list so check-in/check-out dates match and budget rules hold.",
-    "2. Pick up to 3 genuinely distinct alternatives for flightAlternatives, stayAlternatives, and activityAlternatives:",
+    "2. Pick up to 3 genuinely distinct alternatives for flightAlternatives and stayAlternatives:",
     "   - value: meaningfully cheaper with an honest trade-off.",
     "   - comfort: better quality or convenience (e.g., direct flight, higher rating, or better amenities).",
     "   - wildcard: different style or neighborhood—and for Flights, prefer a candidate on shifted dates inside the user's flexible window if available.",
     "3. Keep every tradeoffLabel under 36 characters, punchy, and without redundant price numbers (e.g. 'Direct morning · +bags').",
-    "4. primaryActivityIds must include 2 to 4 distinct activity IDs matching the traveler's interests and remaining budget.",
-    "5. windowRationale must be 1-2 concise sentences explaining why these dates and primary picks won.",
+    "4. windowRationale must be 1-2 concise sentences explaining why these dates and primary picks won.",
   ].join("\n");
 
   const promptPayload = {
@@ -528,16 +354,6 @@ export async function curateWorkspace(
       currency: s.currency,
       amenities: s.amenities.slice(0, 4),
     })),
-    activities: feasibleActivities.map((a) => ({
-      id: a.id,
-      name: a.name,
-      category: a.category,
-      neighborhood: a.neighborhood,
-      durationHours: a.durationHours,
-      estimatedPrice: a.estimatedPrice,
-      currency: a.currency,
-      weatherFriendly: a.weatherFriendly,
-    })),
   };
 
   const selection = await generateStructured({
@@ -549,7 +365,6 @@ export async function curateWorkspace(
   // Build verified candidate maps
   const flightById = new Map(feasibleFlights.map((f) => [f.id, f]));
   const stayById = new Map(feasibleStays.map((s) => [s.id, s]));
-  const activityById = new Map(feasibleActivities.map((a) => [a.id, a]));
   const alignedPairSet = new Set(
     alignedPairs.map((pair) => `${pair.flightId}|${pair.stayId}`)
   );
@@ -595,12 +410,8 @@ export async function curateWorkspace(
     alignedPairSet
   );
 
-  const hydratedActivities = hydrateActivities(
-    selection.primaryActivityIds,
-    selection.activityAlternatives,
-    feasibleActivities,
-    activityById
-  );
+  // Activities are the city's top matches, already ranked by feasibility.
+  const activityItems = feasibleActivities.slice(0, MAX_ACTIVITIES);
 
   const weatherSummary: WeatherSummary = input.weatherSummary ?? {
     avgTempC: 20,
@@ -634,8 +445,7 @@ export async function curateWorkspace(
         locked: false,
       },
       activities: {
-        selected: hydratedActivities.primary,
-        alternatives: hydratedActivities.alternatives,
+        items: activityItems,
         locked: false,
       },
     },

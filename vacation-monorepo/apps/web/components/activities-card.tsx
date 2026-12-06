@@ -1,9 +1,7 @@
 "use client";
 
 import { CloudSun, House, Sun, Ticket } from "lucide-react";
-import type { ActivityOption } from "@vacation/contracts";
 import { SlotCard, type SlotCardProps } from "@/components/slot-card";
-import { SwapTray } from "@/components/swap-tray";
 import { formatMoney } from "@/lib/workspace-ops";
 import { activitiesCard as styles } from "@/styles/trip.styles";
 
@@ -13,46 +11,49 @@ const WEATHER = {
   both: { label: "Any weather", icon: CloudSun },
 } as const;
 
-const summary = (a: ActivityOption) => `${a.neighborhood} · ${a.durationHours}h · ${WEATHER[a.weatherFriendly].label}`;
-
-export function ActivitiesCard({ workspace, resyncing, busy, feedback, onSwap, onToggleLock }: SlotCardProps) {
-  const { selected, alternatives, locked } = workspace.slots.activities;
-  const Weather = WEATHER[selected.weatherFriendly].icon;
+/** The city's top activities for this traveller, best match first. */
+export function ActivitiesCard({ workspace, resyncing }: SlotCardProps) {
+  const { items } = workspace.slots.activities;
 
   return (
     <SlotCard
       icon={Ticket}
       label="Activities"
-      title={selected.name}
-      locked={locked}
+      title={`Top ${items.length} things to do`}
+      locked={false}
       resyncing={resyncing}
-      feedback={feedback}
-      onToggleLock={onToggleLock}
+      feedback={null}
       tray={
-        <SwapTray
-          slotName="activities"
-          workspace={workspace}
-          locked={locked}
-          busy={busy}
-          onSwap={onSwap}
-          alternatives={alternatives.map((alt) => ({
-            id: alt.id,
-            archetype: alt.tradeoffArchetype,
-            tradeoffLabel: alt.tradeoffLabel,
-            priceDelta: alt.priceDelta,
-            title: alt.name,
-            detail: summary(alt),
-            price: alt.estimatedPrice,
-          }))}
-        />
+        <ol className={styles.list} aria-label="Activities, best match first">
+          {items.map((activity, index) => {
+            const weather = WEATHER[activity.weatherFriendly];
+            return (
+              <li
+                key={activity.id}
+                className={styles.item}
+                title={activity.description}
+              >
+                <span className={styles.rank} aria-hidden>
+                  {index + 1}
+                </span>
+                <span className={styles.body}>
+                  <span className={styles.name}>{activity.name}</span>
+                  <span className={styles.meta}>
+                    <weather.icon className={styles.metaIcon} />
+                    {activity.neighborhood} · {activity.durationHours}h ·{" "}
+                    {weather.label}
+                  </span>
+                </span>
+                <span className={styles.price}>
+                  {activity.estimatedPrice === 0
+                    ? "Free"
+                    : formatMoney(activity.estimatedPrice, activity.currency)}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
       }
-    >
-      <p className={styles.weatherLine}>
-        <Weather className={styles.weatherIcon} />
-        {summary(selected)}
-      </p>
-      <p className={styles.description}>{selected.description}</p>
-      <p className={styles.price}>{formatMoney(selected.estimatedPrice, selected.currency)}</p>
-    </SlotCard>
+    />
   );
 }

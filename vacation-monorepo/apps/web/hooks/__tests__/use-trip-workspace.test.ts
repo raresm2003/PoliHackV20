@@ -110,7 +110,7 @@ describe("useTripWorkspace (mock mode)", () => {
     expect(after.slots.flight.selected.id).toBe(RESYNC_FIXTURE.slots.flight.selected.id);
     expect(after.slots.flight.locked).toBe(true);
     expect(after.slots.accommodation.selected).toEqual(RESYNC_FIXTURE.slots.accommodation.selected);
-    expect(after.slots.activities.selected).toEqual(RESYNC_FIXTURE.slots.activities.selected);
+    expect(after.slots.activities.items).toEqual(RESYNC_FIXTURE.slots.activities.items);
     expect(after.pricing.grandTotal).toBe(RESYNC_FIXTURE.pricing.grandTotal);
     expect(after.intent).toEqual(before.intent);
   });

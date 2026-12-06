@@ -1,36 +1,39 @@
-import type { SlotKey, TripWorkspaceState } from "@vacation/contracts";
 import {
-  flightChangesDates,
-  formatDateRange,
-  formatDelta,
-  formatMoney,
-  reprice,
-  swapSlotOption,
-} from "@/lib/workspace-ops";
+  ActivityOptionSchema,
+  MAX_ACTIVITIES,
+  type ActivityOption,
+  type SlotKey,
+  type TripWorkspaceState,
+} from "@vacation/contracts";
+import mockTripJson from "@vacation/contracts/fixtures/mock-trip.json";
+import { flightChangesDates, formatDelta, formatMoney, reprice, swapSlotOption } from "@/lib/workspace-ops";
 
 /**
  * Mock-mode copilot: turns a refinement message into a deterministic
- * "re-roll" of the unlocked slots, with the tool steps a real agent would
- * show. Locked slots are never touched (the same objects are kept).
+ * "re-roll" of the unlocked slots. Locked slots are never touched (the same
+ * objects are kept). Replies use the same plain format as the live agent.
  */
 export interface RefinementPlan {
+  /** Progress labels, played only to pace the mock reply. */
   steps: string[];
   /** The new workspace, or null when nothing changes. */
   next: TripWorkspaceState | null;
   reply: string;
 }
 
-export type RefinementKind = "stay" | "trim" | "indoor";
+export type RefinementKind = "stay" | "activities" | "trim" | "indoor";
 
+/** Suggestion chips in the copilot rail; the label is sent as the message. */
 export const QUICK_ACTIONS: Array<{ label: string; kind: RefinementKind }> = [
-  { label: "Keep flight, find quieter stay", kind: "stay" },
-  { label: "Trim €150 from total", kind: "trim" },
-  { label: "Swap for indoor rainy-day plan", kind: "indoor" },
+  { label: "Different stay", kind: "stay" },
+  { label: "Different activities", kind: "activities" },
+  { label: "Make it cheaper", kind: "trim" },
 ];
 
 export function classifyRefinement(message: string): RefinementKind {
-  if (/indoor|rain|weather|museum|workshop/i.test(message)) return "indoor";
+  if (/indoor|rain|weather/i.test(message)) return "indoor";
   if (/trim|cheap|save|saving|budget|less|lower|€\s?\d+|\d+\s?€/i.test(message)) return "trim";
+  if (/activit|experience|things to do|tour|excursion|museum|sightseeing/i.test(message)) return "activities";
   return "stay";
 }
 
@@ -40,24 +43,75 @@ function trimAmount(message: string): number {
   return Number.isFinite(amount) && amount > 0 ? amount : 150;
 }
 
-function preservingSteps(ws: TripWorkspaceState): string[] {
-  const { flight, accommodation, activities } = ws.slots;
-  const steps: string[] = [];
-  if (flight.locked) steps.push(`Preserving locked ${flight.selected.airlineName} flight...`);
-  if (accommodation.locked) steps.push(`Preserving locked stay at ${accommodation.selected.name}...`);
-  if (activities.locked) steps.push("Preserving locked activities plan...");
-  return steps;
+const activity = (
+  id: string,
+  name: string,
+  category: string,
+  neighborhood: string,
+  durationHours: number,
+  estimatedPrice: number,
+  weatherFriendly: ActivityOption["weatherFriendly"],
+  description: string
+): ActivityOption => ({
+  id,
+  provider: "mock",
+  name,
+  category,
+  neighborhood,
+  durationHours,
+  estimatedPrice,
+  currency: "EUR",
+  weatherFriendly,
+  description,
+});
+
+/** Every Lisbon activity mock mode knows: the fixture's list, then a second set. */
+const ACTIVITY_POOL: ActivityOption[] = [
+  ...ActivityOptionSchema.array().parse(mockTripJson.slots.activities.items),
+  activity("act_oceanario", "Oceanário de Lisboa", "aquarium", "Parque das Nações", 2.5, 50, "indoor", "One of Europe's largest aquariums, built around a single giant ocean tank."),
+  activity("act_gulbenkian", "Gulbenkian Museum", "museum", "Avenidas Novas", 2, 20, "indoor", "Art from Egypt to Lalique in a modernist building with a quiet garden."),
+  activity("act_fado", "Fado Night in Mouraria", "music", "Mouraria", 2, 60, "indoor", "Live fado in a small tavern in the neighbourhood where it was born."),
+  activity("act_sao_jorge", "São Jorge Castle", "history", "Alfama", 2, 30, "outdoor", "Moorish castle walls with the widest view over the city and the river."),
+  activity("act_tram28", "Tram 28 Ride", "sightseeing", "Graça", 1, 7, "both", "The classic yellow tram through Graça, Alfama and Baixa."),
+  activity("act_pasteis", "Pastéis de Belém Tasting", "food", "Belém", 1, 10, "indoor", "Custard tarts from the original 1837 bakery, eaten warm."),
+  activity("act_maat", "MAAT Museum", "museum", "Belém", 2, 22, "indoor", "Art, architecture and technology museum with a walkable riverside roof."),
+  activity("act_cascais", "Cascais Day Trip", "beach", "Cascais", 6, 15, "outdoor", "Train along the coast to Cascais for beaches and the old fishing town."),
+];
+
+/** The pool's next 8 that aren't on the list yet, topped up from the list if short. */
+function differentActivities(current: ActivityOption[]): ActivityOption[] {
+  const shown = new Set(current.map((a) => a.name));
+  const fresh = ACTIVITY_POOL.filter((a) => !shown.has(a.name)).slice(0, MAX_ACTIVITIES);
+  return [...fresh, ...current.slice(0, MAX_ACTIVITIES - fresh.length)];
 }
 
-function keptNote(ws: TripWorkspaceState): string {
-  const kept: string[] = [];
-  if (ws.slots.flight.locked) {
-    const f = ws.slots.flight.selected;
-    kept.push(`your ${f.airlineName} flight (${formatDateRange(f.departureDate, f.returnDate)})`);
-  }
-  if (ws.slots.accommodation.locked) kept.push(`your stay at ${ws.slots.accommodation.selected.name}`);
-  if (ws.slots.activities.locked) kept.push("your activities");
-  return kept.length > 0 ? ` I kept ${kept.join(" and ")} exactly as pinned.` : "";
+/** Indoor first, then any-weather, from everything mock mode knows. */
+function rainyDayActivities(current: ActivityOption[]): ActivityOption[] {
+  const pool = [...current, ...ACTIVITY_POOL.filter((a) => !current.some((c) => c.name === a.name))];
+  return [
+    ...pool.filter((a) => a.weatherFriendly === "indoor"),
+    ...pool.filter((a) => a.weatherFriendly === "both"),
+  ].slice(0, MAX_ACTIVITIES);
+}
+
+function withActivities(ws: TripWorkspaceState, items: ActivityOption[]): TripWorkspaceState {
+  return { ...ws, slots: { ...ws.slots, activities: { ...ws.slots.activities, items } } };
+}
+
+function describeActivities(before: TripWorkspaceState, after: TripWorkspaceState, prefix = "New activities"): string {
+  const shown = new Set(before.slots.activities.items.map((a) => a.name));
+  const fresh = after.slots.activities.items.filter((a) => !shown.has(a.name));
+  const lead = fresh.slice(0, 3).map((a) => a.name);
+  const leadText = lead.length > 1 ? `${lead.slice(0, -1).join(", ")} and ${lead.at(-1)}` : lead[0];
+  const currency = after.pricing.currency;
+  const delta = after.pricing.activitiesTotal - before.pricing.activitiesTotal;
+  return `${prefix}: ${fresh.length} new ${fresh.length === 1 ? "pick" : "picks"} in your list, led by ${leadText}. Activities total ${formatMoney(after.pricing.activitiesTotal, currency)} (${formatDelta(delta, currency)}).\n${totalLine(before, after)}`;
+}
+
+function totalLine(before: TripWorkspaceState, after: TripWorkspaceState): string {
+  const currency = after.pricing.currency;
+  const delta = after.pricing.grandTotal - before.pricing.grandTotal;
+  return `Trip total: ${formatMoney(after.pricing.grandTotal, currency)} (${formatDelta(delta, currency)}).`;
 }
 
 /** Reprice, but keep every slot that was not changed as the very same object. */
@@ -70,7 +124,7 @@ function commitChanges(before: TripWorkspaceState, after: TripWorkspaceState, ch
   return { ...repriced, slots };
 }
 
-/** Swap in the first stay alternative, then rotate so fresh options lead the list. */
+/** Swap in the first stay alternative, then rotate so unseen options lead the list. */
 function rerollStay(ws: TripWorkspaceState): TripWorkspaceState | null {
   const first = ws.slots.accommodation.alternatives[0];
   if (!first) return null;
@@ -83,83 +137,65 @@ function rerollStay(ws: TripWorkspaceState): TripWorkspaceState | null {
   };
 }
 
-function lockedReply(ws: TripWorkspaceState, slotName: string, steps: string[]): RefinementPlan {
+function lockedReply(noun: string, plural = false): RefinementPlan {
+  const them = plural ? "them" : "it";
   return {
-    steps: [...steps, `Nothing to re-roll: your ${slotName} is pinned`],
+    steps: [],
     next: null,
-    reply: `Your ${slotName} is pinned, so I left it alone.${keptNote(ws)} Unlock it on the canvas and ask again if you want me to look for alternatives.`,
+    reply: `Your ${noun} ${plural ? "are" : "is"} locked, so I left ${them} as is. Unlock ${them} on the card and ask again to get something new.`,
   };
 }
 
+const SEARCH_STEP = ["Searching..."];
+
 export function planMockRefinement(ws: TripWorkspaceState, message: string): RefinementPlan {
   const kind = classifyRefinement(message);
-  const steps = preservingSteps(ws);
   const currency = ws.pricing.currency;
   const money = (v: number) => formatMoney(v, currency);
 
   if (kind === "stay") {
-    if (ws.slots.accommodation.locked) return lockedReply(ws, "stay", steps);
-    const before = ws.slots.accommodation.selected;
+    if (ws.slots.accommodation.locked) return lockedReply("stay");
     const rerolled = rerollStay(ws);
-    if (!rerolled) return { steps, next: null, reply: "I don't have other stays for these dates yet." };
+    if (!rerolled) {
+      return { steps: SEARCH_STEP, next: null, reply: `I couldn't find another stay for these dates, so I kept ${ws.slots.accommodation.selected.name}.` };
+    }
     const next = commitChanges(ws, rerolled, ["accommodation"]);
     const after = next.slots.accommodation.selected;
-    const delta = next.pricing.grandTotal - ws.pricing.grandTotal;
+    const delta = after.totalPrice - ws.slots.accommodation.selected.totalPrice;
     return {
-      steps: [...steps, "Re-querying LiteAPI for quieter stays...", "Re-pricing trip against your budget..."],
+      steps: SEARCH_STEP,
       next,
-      reply:
-        `Swapped ${before.name} (${before.neighborhood}) for ${after.name} in ${after.neighborhood}, ` +
-        `a calmer base away from the busier ${before.neighborhood} streets (${formatDelta(delta, currency)}).` +
-        `${keptNote(ws)} Total is now ${money(next.pricing.grandTotal)}.`,
+      reply: `New stay: ${after.name} in ${after.neighborhood}, rated ${after.rating.toFixed(1)}/10, ${money(after.totalPrice)} total (${formatDelta(delta, currency)}).\n${totalLine(ws, next)}`,
     };
   }
 
+  if (kind === "activities") {
+    if (ws.slots.activities.locked) return lockedReply("activities", true);
+    const next = commitChanges(ws, withActivities(ws, differentActivities(ws.slots.activities.items)), ["activities"]);
+    return { steps: SEARCH_STEP, next, reply: describeActivities(ws, next) };
+  }
+
   if (kind === "indoor") {
-    if (ws.slots.activities.locked) return lockedReply(ws, "activities plan", steps);
-    const { selected, alternatives } = ws.slots.activities;
-    const toolSteps = [
-      ...steps,
-      `Checking Open-Meteo rain risk for ${formatDateRange(ws.selectedDates.start, ws.selectedDates.end)}...`,
-      "Searching Geoapify for indoor activities...",
-    ];
-    if (selected.weatherFriendly === "indoor") {
-      return { steps: toolSteps, next: null, reply: `${selected.name} is already an indoor plan, so there's nothing to swap.` };
-    }
-    // Prefer an indoor plan that doesn't raise the total (closest in price
-    // first); only if there is none, take the smallest increase.
-    const indoorAlts = alternatives.filter((a) => a.weatherFriendly === "indoor");
-    const indoor =
-      indoorAlts.filter((a) => a.priceDelta <= 0).sort((a, b) => b.priceDelta - a.priceDelta)[0] ??
-      indoorAlts.sort((a, b) => a.priceDelta - b.priceDelta)[0];
-    if (!indoor) return { steps: toolSteps, next: null, reply: "I couldn't find an indoor alternative for these dates." };
-    const next = commitChanges(ws, swapSlotOption(ws, "activities", indoor.id), ["activities"]);
-    const rain = ws.weatherSummary.rainChancePct;
-    const why = rain >= 40 ? `Rain chance is ${rain}%, so I swapped` : `Rain chance is only ${rain}%, but as a rainy-day plan I swapped`;
-    return {
-      steps: [...toolSteps, "Re-pricing trip against your budget..."],
-      next,
-      reply:
-        `${why} ${selected.name} for ${indoor.name} ` +
-        `in ${indoor.neighborhood}, which works whatever the weather (${formatDelta(indoor.priceDelta, currency)}).` +
-        `${keptNote(ws)} Total is now ${money(next.pricing.grandTotal)}.`,
-    };
+    if (ws.slots.activities.locked) return lockedReply("activities", true);
+    const items = rainyDayActivities(ws.slots.activities.items);
+    const unchanged = items.map((a) => a.id).join() === ws.slots.activities.items.map((a) => a.id).join();
+    if (unchanged) return { steps: SEARCH_STEP, next: null, reply: "Your list is already rain-proof, so I kept it." };
+    const next = commitChanges(ws, withActivities(ws, items), ["activities"]);
+    return { steps: SEARCH_STEP, next, reply: describeActivities(ws, next, "Rainy-day list") };
   }
 
   // trim: cheapest set of swaps in unlocked slots that reaches the amount.
   const amount = trimAmount(message);
-  const { flight, accommodation, activities } = ws.slots;
-  const savings = (slot: SlotKey, alts: Array<{ id: string; priceDelta: number }>) =>
+  const { flight, accommodation } = ws.slots;
+  const savings = (slot: "flight" | "accommodation", alts: Array<{ id: string; priceDelta: number }>) =>
     alts.filter((alt) => alt.priceDelta < 0).map((alt) => ({ slot, id: alt.id, saving: -alt.priceDelta }));
   const candidates = [
     // Date-changing flights need the full resync flow, not a quiet trim.
     ...(flight.locked ? [] : savings("flight", flight.alternatives.filter((alt) => !flightChangesDates(ws, alt)))),
     ...(accommodation.locked ? [] : savings("accommodation", accommodation.alternatives)),
-    ...(activities.locked ? [] : savings("activities", activities.alternatives)),
   ];
-  const toolSteps = [...steps, "Scanning unlocked slots for savings...", `Re-pricing against your ${money(ws.intent.budget.target ?? ws.pricing.grandTotal)} target...`];
   if (candidates.length === 0) {
-    return { steps: toolSteps, next: null, reply: `There's nothing cheaper left in your unlocked slots.${keptNote(ws)}` };
+    return { steps: SEARCH_STEP, next: null, reply: "There's nothing cheaper in the parts of the trip that aren't locked." };
   }
 
   // One swap that covers the amount with the smallest change, else the
@@ -183,18 +219,13 @@ export function planMockRefinement(ws: TripWorkspaceState, message: string): Ref
   let working = ws;
   const lines: string[] = [];
   for (const pick of picks) {
-    const before = working.slots[pick.slot].selected;
     working = swapSlotOption(working, pick.slot, pick.id);
     const after = working.slots[pick.slot].selected;
-    const name = (o: typeof before) => ("name" in o ? o.name : `${o.airlineName} ${o.stops === 0 ? "direct" : `${o.stops}-stop`}`);
-    lines.push(`${name(before)} → ${name(after)} (−${money(pick.saving)})`);
+    const name =
+      "name" in after ? after.name : `${after.airlineName} ${after.stops === 0 ? "direct" : `${after.stops}-stop`}`;
+    const noun = pick.slot === "accommodation" ? "stay" : pick.slot;
+    lines.push(`New ${noun}: ${name} (−${money(pick.saving)}).`);
   }
   const next = commitChanges(ws, working, picks.map((p) => p.slot));
-  const saved = ws.pricing.grandTotal - next.pricing.grandTotal;
-  const shortfall = saved < amount ? ` That's the most I could save without touching pinned slots.` : "";
-  return {
-    steps: toolSteps,
-    next,
-    reply: `Trimmed ${money(saved)}: ${lines.join("; ")}.${shortfall}${keptNote(ws)} Total is now ${money(next.pricing.grandTotal)}.`,
-  };
+  return { steps: SEARCH_STEP, next, reply: [...lines, totalLine(ws, next)].join("\n") };
 }

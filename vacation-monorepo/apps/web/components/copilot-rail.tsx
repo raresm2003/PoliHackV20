@@ -11,30 +11,14 @@ import {
   type ReactNode,
 } from "react";
 import { useRenderActivityMessage, type ActivityMessage } from "@copilotkit/react-core/v2";
-import {
-  Bot,
-  Circle,
-  CircleCheck,
-  CloudRain,
-  LoaderCircle,
-  PanelRightClose,
-  Pin,
-  PiggyBank,
-  SendHorizontal,
-  Sparkles,
-  Wrench,
-  type LucideIcon,
-} from "lucide-react";
-import type { TripWorkspaceState } from "@vacation/contracts";
-import { Badge } from "@/components/ui/badge";
+import { LoaderCircle, PanelRightClose, SendHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Separator } from "@/components/ui/separator";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
-import type { RailMessage, SlotKey, StatusStep, TripWorkspaceApi } from "@/hooks/use-trip-workspace";
+import type { RailMessage, TripWorkspaceApi } from "@/hooks/use-trip-workspace";
 import { USE_MOCK } from "@/lib/env";
-import { QUICK_ACTIONS, type RefinementKind } from "@/lib/mock-copilot";
+import { QUICK_ACTIONS } from "@/lib/mock-copilot";
 import { cn } from "@/lib/utils";
 import { styles } from "@/styles/copilot-rail.styles";
 
@@ -82,134 +66,6 @@ export function useCopilotRail(): CopilotRailState {
 }
 
 // ---------------------------------------------------------------------------
-// Pinned context
-// ---------------------------------------------------------------------------
-
-const SLOT_LABELS: Record<SlotKey, string> = {
-  flight: "Flight",
-  accommodation: "Stay",
-  activities: "Activities",
-};
-
-function pinnedItemName(workspace: TripWorkspaceState, slot: SlotKey): string {
-  const { flight, accommodation, activities } = workspace.slots;
-  if (slot === "flight") return `${flight.selected.airlineName} ${flight.selected.originIata} → ${flight.selected.destinationIata}`;
-  if (slot === "accommodation") return accommodation.selected.name;
-  return activities.selected.name;
-}
-
-function PinnedContext({ workspace }: { workspace: TripWorkspaceState | null }) {
-  const pinned = workspace
-    ? (Object.keys(SLOT_LABELS) as SlotKey[]).filter((slot) => workspace.slots[slot].locked)
-    : [];
-
-  return (
-    <section aria-label="Pinned context" className={styles.pinnedSection}>
-      <h3 className={styles.pinnedHeading}>Pinned context</h3>
-      {pinned.length === 0 ? (
-        <p className={styles.pinnedEmpty}>
-          {workspace
-            ? "Nothing pinned. Lock a card on the canvas and I'll keep it while I re-plan the rest."
-            : "Plan a trip, then lock the cards you want me to keep."}
-        </p>
-      ) : (
-        <ul className={styles.pinnedList}>
-          {pinned.map((slot) => (
-            <li key={slot} className={styles.pinnedItem}>
-              <Badge
-                className={styles.pinnedBadge}
-                title={workspace ? pinnedItemName(workspace, slot) : undefined}
-              >
-                <Pin className={styles.pinnedIcon} />
-                Pinned: {SLOT_LABELS[slot]} · will stay untouched
-              </Badge>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Live tool activity
-// ---------------------------------------------------------------------------
-
-function StepIcon({ status }: { status: StatusStep["status"] }) {
-  if (status === "done") {
-    return <CircleCheck className={styles.stepIconDone} />;
-  }
-  if (status === "running") {
-    return (
-      <span className={styles.stepIconRunningWrap}>
-        <span className={styles.stepIconRunningPing} />
-        <LoaderCircle className={styles.stepIconRunningSpinner} />
-      </span>
-    );
-  }
-  return <Circle className={styles.stepIconPending} />;
-}
-
-function ToolActivity({ steps, active }: { steps: StatusStep[]; active: boolean }) {
-  const done = steps.filter((step) => step.status === "done").length;
-  const running = active && steps.some((step) => step.status !== "done");
-
-  return (
-    <section aria-label="Live tool activity" className={styles.activitySection}>
-      <div className={styles.activityHeader}>
-        <h3 className={styles.activityHeading}>
-          <Wrench className={styles.activityHeadingIcon} />
-          Live tool activity
-        </h3>
-        {steps.length > 0 && (
-          <span className={cn(styles.activityCounter, running ? styles.activityCounterActive : styles.activityCounterIdle)}>
-            {running && <span className={styles.activityPulse} />}
-            {running ? "Running" : "Done"} · {done}/{steps.length}
-          </span>
-        )}
-      </div>
-
-      {steps.length === 0 ? (
-        <p className={styles.activityEmpty}>Tool calls show up here while I work.</p>
-      ) : (
-        <ol className={styles.activityList} aria-live="polite">
-          {steps.map((step, i) => (
-            <li
-              key={step.id}
-              data-status={step.status}
-              className={styles.activityStep}
-              style={{ animationDelay: `${i * 40}ms`, animationFillMode: "backwards" }}
-            >
-              {i < steps.length - 1 && (
-                <span
-                  aria-hidden
-                  className={cn(
-                    styles.activityConnector,
-                    step.status === "done" ? styles.activityConnectorDone : styles.activityConnectorPending
-                  )}
-                />
-              )}
-              <StepIcon status={step.status} />
-              <span
-                className={cn(
-                  styles.stepLabelBase,
-                  step.status === "pending" && styles.stepLabelPending,
-                  step.status === "running" && styles.stepLabelRunning,
-                  step.status === "done" && styles.stepLabelDone
-                )}
-              >
-                {step.label}
-                <span className="sr-only"> ({step.status})</span>
-              </span>
-            </li>
-          ))}
-        </ol>
-      )}
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
 // Conversation
 // ---------------------------------------------------------------------------
 
@@ -249,14 +105,6 @@ function LiveActivity({ activity }: { activity: ActivityMessage }) {
   );
 }
 
-function AssistantAvatar() {
-  return (
-    <span className={styles.assistantAvatar}>
-      <Bot className={styles.assistantAvatarIcon} />
-    </span>
-  );
-}
-
 function TurnView({ turn }: { turn: Turn }) {
   if (turn.kind === "user") {
     return (
@@ -267,7 +115,6 @@ function TurnView({ turn }: { turn: Turn }) {
   }
   return (
     <div className={styles.assistantRow}>
-      <AssistantAvatar />
       <div className={styles.assistantParts}>
         {turn.parts.map((part) =>
           part.role === "activity" ? (
@@ -288,7 +135,6 @@ function TurnView({ turn }: { turn: Turn }) {
 function Thinking() {
   return (
     <div className={styles.thinkingRow} role="status">
-      <AssistantAvatar />
       <span className={styles.thinkingBubble}>
         {[0, 150, 300].map((delay) => (
           <span
@@ -297,29 +143,20 @@ function Thinking() {
             style={{ animationDelay: `${delay}ms` }}
           />
         ))}
-        <span className="sr-only">Copilot is working…</span>
+        <span className={styles.thinkingText}>Updating your trip…</span>
       </span>
     </div>
   );
 }
 
-const QUICK_ACTION_ICONS: Record<RefinementKind, LucideIcon> = {
-  stay: Sparkles,
-  trim: PiggyBank,
-  indoor: CloudRain,
-};
-
 // ---------------------------------------------------------------------------
 // Panel (shared by the docked rail and the drawer)
 // ---------------------------------------------------------------------------
 
-type RailTrip = Pick<
-  TripWorkspaceApi,
-  "workspace" | "messages" | "statusSteps" | "isSearching" | "isRefining" | "sendRefinement"
->;
+type RailTrip = Pick<TripWorkspaceApi, "workspace" | "messages" | "isSearching" | "isRefining" | "sendRefinement">;
 
 function RailPanel({ trip, header }: { trip: RailTrip; header: ReactNode }) {
-  const { workspace, messages, statusSteps, isSearching, isRefining, sendRefinement } = trip;
+  const { workspace, messages, isSearching, isRefining, sendRefinement } = trip;
   const [draft, setDraft] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
   const busy = isSearching || isRefining;
@@ -352,17 +189,14 @@ function RailPanel({ trip, header }: { trip: RailTrip; header: ReactNode }) {
   return (
     <div className={styles.panel}>
       {header}
-      <Separator />
-      <PinnedContext workspace={workspace} />
-      <Separator />
-      <ToolActivity steps={statusSteps} active={busy} />
-      <Separator />
 
       <ScrollArea className={styles.scrollArea}>
         <div className={styles.conversation} aria-live="polite">
           {turns.length === 0 && (
             <p className={styles.conversationEmpty}>
-              Ask for changes in plain words. Pinned cards stay exactly as they are; I only re-roll the rest.
+              {workspace
+                ? "Tell me what to change, like a different stay or cheaper flights. Locked cards stay as they are."
+                : "Plan a trip above, then ask me to change any part of it."}
             </p>
           )}
           {turns.map((turn) => (
@@ -373,12 +207,10 @@ function RailPanel({ trip, header }: { trip: RailTrip; header: ReactNode }) {
         </div>
       </ScrollArea>
 
-      <Separator />
       <form onSubmit={handleSubmit} className={styles.form}>
-        <div className={styles.quickActions} aria-label="Quick actions">
-          {QUICK_ACTIONS.map(({ label, kind }) => {
-            const Icon = QUICK_ACTION_ICONS[kind];
-            return (
+        {workspace && (
+          <div className={styles.quickActions} aria-label="Suggestions">
+            {QUICK_ACTIONS.map(({ label, kind }) => (
               <Button
                 key={kind}
                 type="button"
@@ -387,18 +219,17 @@ function RailPanel({ trip, header }: { trip: RailTrip; header: ReactNode }) {
                 disabled={disabled}
                 onClick={() => send(label)}
               >
-                <Icon />
                 {label}
               </Button>
-            );
-          })}
-        </div>
+            ))}
+          </div>
+        )}
         <div className={styles.inputWrap}>
           <Textarea
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder={workspace ? "Refine the trip… (Enter to send)" : "Plan a trip first…"}
+            placeholder={workspace ? "Ask for a change…" : "Plan a trip first…"}
             disabled={!workspace}
             aria-label="Message the trip copilot"
             rows={2}
@@ -415,24 +246,12 @@ function RailPanel({ trip, header }: { trip: RailTrip; header: ReactNode }) {
           </Button>
         </div>
       </form>
-      <p className={styles.footer}>
-        Sandbox prices (Duffel / LiteAPI) · Weather by Open-Meteo (CC BY 4.0)
-      </p>
     </div>
   );
 }
 
-function RailTitle({ isRefining }: { isRefining: boolean }) {
-  return (
-    <div className={styles.titleRow}>
-      <Bot className={styles.titleIcon} />
-      <span className={styles.titleText}>Trip Copilot</span>
-      <Badge variant="outline" className={styles.titleBadge}>
-        {USE_MOCK ? "Mock" : "AG-UI"}
-      </Badge>
-      {isRefining && <LoaderCircle className={styles.titleSpinner} aria-label="Working" />}
-    </div>
-  );
+function RailTitle() {
+  return <span className={styles.titleText}>Trip Copilot</span>;
 }
 
 // ---------------------------------------------------------------------------
@@ -446,13 +265,13 @@ export function CopilotRail({ trip, rail }: { trip: RailTrip; rail: CopilotRailS
         <SheetContent side="right" className={styles.mobileSheet}>
           <SheetTitle className="sr-only">Trip Copilot</SheetTitle>
           <SheetDescription className="sr-only">
-            Steer the trip in plain words. Pinned cards stay untouched.
+            Ask for changes to your trip in plain words.
           </SheetDescription>
           <RailPanel
             trip={trip}
             header={
               <div className={styles.mobileHeader}>
-                <RailTitle isRefining={trip.isRefining} />
+                <RailTitle />
               </div>
             }
           />
@@ -472,7 +291,7 @@ export function CopilotRail({ trip, rail }: { trip: RailTrip; rail: CopilotRailS
           trip={trip}
           header={
             <div className={styles.desktopHeader}>
-              <RailTitle isRefining={trip.isRefining} />
+              <RailTitle />
               <Button variant="ghost" size="icon-sm" onClick={() => rail.setOpen(false)} aria-label="Collapse copilot">
                 <PanelRightClose />
               </Button>

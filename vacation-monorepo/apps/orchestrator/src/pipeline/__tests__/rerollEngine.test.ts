@@ -125,20 +125,21 @@ function createLockedFlightWorkspace(): TripWorkspaceState {
         locked: false,
       },
       activities: {
-        selected: {
-          id: "act_food",
-          provider: "geoapify",
-          name: "Alfama Food Walk",
-          category: "food",
-          neighborhood: "Alfama",
-          durationHours: 3,
-          estimatedPrice: 100,
-          currency: "EUR",
-          weatherFriendly: "outdoor",
-          description: "Food walk.",
-          coordinates: { lat: 38.7118, lng: -9.13 },
-        },
-        alternatives: [],
+        items: [
+          {
+            id: "act_food",
+            provider: "geoapify",
+            name: "Alfama Food Walk",
+            category: "food",
+            neighborhood: "Alfama",
+            durationHours: 3,
+            estimatedPrice: 100,
+            currency: "EUR",
+            weatherFriendly: "outdoor",
+            description: "Food walk.",
+            coordinates: { lat: 38.7118, lng: -9.13 },
+          },
+        ],
         locked: false,
       },
     },
@@ -375,7 +376,156 @@ describe("rerollEngine handleAgentTurn", () => {
       200, // 780 - 580
       80, // 660 - 580
     ]);
-    expect(messages[0]).toContain("quieter stays with a kitchen");
+    // The reply describes what actually changed, from the workspace itself.
+    expect(messages[0]).toBe(
+      "New stay: Estrela Garden Apartments in Estrela, rated 9.2/10, €580 total (−€20).\nTrip total: €1,080 (−€20)."
+    );
+  });
+
+  it("always replaces the current stay, even when the search returns it again and the LLM re-picks it", async () => {
+    const initialWorkspace = createLockedFlightWorkspace();
+    const current = initialWorkspace.slots.accommodation.selected;
+    const tools: TravelToolProvider = {
+      getPriceWindow: vi.fn(),
+      getWeather: vi.fn(),
+      searchFlights: vi.fn(),
+      // Same hotel under a fresh provider ID, plus genuinely new ones.
+      searchStays: vi.fn(async () => [
+        { ...current, id: "stay_old_party_requoted" },
+        ...makeFreshKitchenStays(),
+      ]),
+      searchActivities: vi.fn(),
+    };
+
+    mockGenerateStructured
+      // The router files a clear change request as a question...
+      .mockResolvedValueOnce({
+        action: "answer_question",
+        targetSlots: [],
+        conversationalReply: "You're staying at Bairro Alto Hostel.",
+      })
+      // ...and the curator tries to keep the same hotel.
+      .mockResolvedValueOnce({ primaryStayId: "stay_old_party_requoted" });
+
+    const { emit, snapshots, messages } = createMockEmitter();
+    await handleAgentTurn({
+      input: {
+        threadId: initialWorkspace.tripId,
+        runId: "run_new_stays",
+        state: initialWorkspace,
+        messages: [{ id: "u1", role: "user", content: "give me new accommodations" }],
+        tools: [],
+        context: [],
+      },
+      tools,
+      emit,
+    });
+
+    expect(tools.searchStays).toHaveBeenCalledTimes(1);
+    expect(tools.searchActivities).not.toHaveBeenCalled();
+    const curationPrompt = String(mockGenerateStructured.mock.calls[1]?.[0]?.prompt);
+    expect(curationPrompt).not.toContain(current.name);
+
+    const updated = snapshots[0]!;
+    expect(updated.slots.accommodation.selected.name).not.toBe(current.name);
+    expect(
+      updated.slots.accommodation.alternatives.map((a) => a.name)
+    ).not.toContain(current.name);
+    expect(updated.slots.activities).toEqual(initialWorkspace.slots.activities);
+    expect(messages[0]).toMatch(/^New stay: /);
+  });
+
+  it("replaces the activity list with new ranked picks when asked for other experiences", async () => {
+    const initialWorkspace = createLockedFlightWorkspace();
+    const current = initialWorkspace.slots.activities.items[0]!;
+    const activity = (id: string, name: string, price: number): ActivityOption => ({
+      ...current,
+      id,
+      name,
+      estimatedPrice: price,
+      weatherFriendly: "indoor",
+    });
+    const fresh = Array.from({ length: 9 }, (_, i) =>
+      activity(`act_new_${i}`, `New Place ${i}`, 10)
+    );
+    const tools: TravelToolProvider = {
+      getPriceWindow: vi.fn(),
+      getWeather: vi.fn(),
+      searchFlights: vi.fn(),
+      searchStays: vi.fn(),
+      // The current activity comes back again, under a new provider ID.
+      searchActivities: vi.fn(async () => [{ ...current, id: "act_food_v2" }, ...fresh]),
+    };
+
+    mockGenerateStructured.mockResolvedValueOnce({
+      action: "partial_reroll",
+      targetSlots: ["activities"],
+      conversationalReply: "Finding other experiences.",
+    });
+
+    const { emit, snapshots, messages } = createMockEmitter();
+    await handleAgentTurn({
+      input: {
+        threadId: initialWorkspace.tripId,
+        runId: "run_new_activities",
+        state: initialWorkspace,
+        messages: [{ id: "u1", role: "user", content: "show me other experiences" }],
+        tools: [],
+        context: [],
+      },
+      tools,
+      emit,
+    });
+
+    // Activities need no LLM curation: only the routing call ran.
+    expect(mockGenerateStructured).toHaveBeenCalledTimes(1);
+    expect(tools.searchStays).not.toHaveBeenCalled();
+    const updated = snapshots[0]!;
+    const names = updated.slots.activities.items.map((a) => a.name);
+    expect(names).toHaveLength(8);
+    expect(names).not.toContain(current.name);
+    expect(names[0]).toBe("New Place 0");
+    expect(updated.pricing.activitiesTotal).toBe(80);
+    expect(updated.slots.accommodation).toEqual(initialWorkspace.slots.accommodation);
+    expect(messages[0]).toMatch(/^New activities: 8 new picks in your list, led by New Place 0, New Place 1 and New Place 2\./);
+  });
+
+  it("says so plainly when there is no other stay to offer", async () => {
+    const initialWorkspace = createLockedFlightWorkspace();
+    const current = initialWorkspace.slots.accommodation.selected;
+    const tools: TravelToolProvider = {
+      getPriceWindow: vi.fn(),
+      getWeather: vi.fn(),
+      searchFlights: vi.fn(),
+      searchStays: vi.fn(async () => [current]),
+      searchActivities: vi.fn(),
+    };
+
+    mockGenerateStructured.mockResolvedValueOnce({
+      action: "partial_reroll",
+      targetSlots: ["accommodation"],
+      conversationalReply: "Looking.",
+    });
+
+    const { emit, snapshots, messages } = createMockEmitter();
+    await handleAgentTurn({
+      input: {
+        threadId: initialWorkspace.tripId,
+        runId: "run_no_stays",
+        state: initialWorkspace,
+        messages: [{ id: "u1", role: "user", content: "different hotel please" }],
+        tools: [],
+        context: [],
+      },
+      tools,
+      emit,
+    });
+
+    // No curation call: there was nothing to curate.
+    expect(mockGenerateStructured).toHaveBeenCalledTimes(1);
+    expect(snapshots[0]!.slots.accommodation.selected.id).toBe(current.id);
+    expect(messages[0]).toContain("couldn't find another stay");
+    expect(messages[0]).toContain(current.name);
   });
 
   it("explains when all requested slots are locked without calling travel APIs", async () => {

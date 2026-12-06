@@ -1,12 +1,11 @@
 import type { RunAgentInput } from "@ag-ui/core";
 import {
   BudgetPrioritySchema,
+  MAX_ACTIVITIES,
   SlotKeySchema,
-  TradeoffArchetypeSchema,
   TripWorkspaceStateSchema,
   recalculateWorkspacePricing,
   roundCurrency,
-  type ActivityAlternative,
   type ActivityOption,
   type FlightAlternative,
   type FlightOption,
@@ -73,19 +72,225 @@ const PartialCurationSchema = z.object({
     .array(CuratorAlternativePickSchema)
     .max(MAX_ALTERNATIVES)
     .optional(),
-  primaryActivityIds: z.array(z.string().min(1)).min(1).max(4).optional(),
-  activityAlternatives: z
-    .array(
-      z.object({
-        id: z.string().min(1),
-        tradeoffArchetype: TradeoffArchetypeSchema,
-        tradeoffLabel: z.string().trim().min(1),
-      })
-    )
-    .max(MAX_ALTERNATIVES)
-    .optional(),
-  summary: z.string().trim().min(1),
 });
+
+// ---------------------------------------------------------------------------
+// Plain-language helpers for the copilot's replies. Replies are built from
+// the actual workspace diff, never from what an LLM says it did.
+// ---------------------------------------------------------------------------
+
+const SLOT_ORDER: readonly SlotKey[] = ["flight", "accommodation", "activities"];
+
+const SLOT_NOUN: Record<SlotKey, string> = {
+  flight: "flight",
+  accommodation: "stay",
+  activities: "activities",
+};
+
+function isPlural(slot: SlotKey): boolean {
+  return slot === "activities";
+}
+
+export function formatMoney(value: number, currency: string): string {
+  try {
+    return new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency,
+      maximumFractionDigits: 0,
+    }).format(value);
+  } catch {
+    return `${currency} ${Math.round(value)}`;
+  }
+}
+
+function formatDelta(delta: number, currency: string): string {
+  const rounded = Math.round(delta);
+  if (rounded === 0) return "same price";
+  const sign = rounded > 0 ? "+" : "−";
+  return `${sign}${formatMoney(Math.abs(rounded), currency)}`;
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "May 11–15", or "May 30 – Jun 2" across months. */
+export function formatDateRange(start: string, end: string): string {
+  const [, sm, sd] = start.split("-").map(Number);
+  const [, em, ed] = end.split("-").map(Number);
+  const sMonth = MONTHS[(sm ?? 1) - 1];
+  const eMonth = MONTHS[(em ?? 1) - 1];
+  return sm === em
+    ? `${sMonth} ${sd}–${ed}`
+    : `${sMonth} ${sd} – ${eMonth} ${ed}`;
+}
+
+/** The trip-total line, with a warning when it breaks the hard budget. */
+function totalLine(
+  workspace: TripWorkspaceState,
+  before?: TripWorkspaceState
+): string {
+  const { grandTotal, currency, withinHardMax } = workspace.pricing;
+  const change =
+    before !== undefined
+      ? ` (${formatDelta(grandTotal - before.pricing.grandTotal, currency)})`
+      : "";
+  const hardMax = workspace.intent.budget.hardMax;
+  const over =
+    !withinHardMax && hardMax !== undefined
+      ? ` That's over your ${formatMoney(hardMax, currency)} limit.`
+      : "";
+  return `Trip total: ${formatMoney(grandTotal, currency)}${change}.${over}`;
+}
+
+function describeSelection(
+  workspace: TripWorkspaceState,
+  slot: SlotKey,
+  before: TripWorkspaceState
+): string {
+  const currency = workspace.pricing.currency;
+  if (slot === "flight") {
+    const f = workspace.slots.flight.selected;
+    const delta = f.totalPrice - before.slots.flight.selected.totalPrice;
+    const stops = f.stops === 0 ? "direct" : `${f.stops} stop${f.stops === 1 ? "" : "s"}`;
+    return `New flight: ${f.airlineName}, ${stops}, ${formatMoney(f.totalPrice, currency)} (${formatDelta(delta, currency)}).`;
+  }
+  if (slot === "accommodation") {
+    const s = workspace.slots.accommodation.selected;
+    const delta = s.totalPrice - before.slots.accommodation.selected.totalPrice;
+    const rating = s.rating > 0 ? `, rated ${s.rating.toFixed(1)}/10` : "";
+    return `New stay: ${s.name} in ${s.neighborhood}${rating}, ${formatMoney(s.totalPrice, currency)} total (${formatDelta(delta, currency)}).`;
+  }
+  const previous = activityNames(before);
+  const fresh = workspace.slots.activities.items.filter(
+    (item) => !previous.has(nameKey(item))
+  );
+  const lead = fresh.slice(0, 3).map((item) => item.name);
+  const leadText =
+    lead.length > 1 ? `${lead.slice(0, -1).join(", ")} and ${lead.at(-1)}` : lead[0];
+  const { activitiesTotal } = workspace.pricing;
+  const delta = activitiesTotal - before.pricing.activitiesTotal;
+  return `New activities: ${fresh.length} new ${fresh.length === 1 ? "pick" : "picks"} in your list, led by ${leadText}. Activities total ${formatMoney(activitiesTotal, currency)} (${formatDelta(delta, currency)}).`;
+}
+
+function selectedName(workspace: TripWorkspaceState, slot: SlotKey): string {
+  if (slot === "flight") return `your ${workspace.slots.flight.selected.airlineName} flight`;
+  if (slot === "activities") return "your current list";
+  return workspace.slots.accommodation.selected.name;
+}
+
+function slotChanged(
+  before: TripWorkspaceState,
+  after: TripWorkspaceState,
+  slot: SlotKey
+): boolean {
+  if (slot === "activities") {
+    const previous = activityNames(before);
+    return after.slots.activities.items.some((item) => !previous.has(nameKey(item)));
+  }
+  return after.slots[slot].selected.id !== before.slots[slot].selected.id;
+}
+
+/**
+ * The reply after a partial re-roll: what actually changed, what could not,
+ * and what was kept because it is locked.
+ */
+export function describeReroll(params: {
+  before: TripWorkspaceState;
+  after: TripWorkspaceState;
+  requested: SlotKey[];
+  skippedLocked: SlotKey[];
+}): string {
+  const { before, after, requested, skippedLocked } = params;
+  const lines: string[] = [];
+
+  for (const slot of SLOT_ORDER) {
+    if (!requested.includes(slot)) continue;
+    const changed = slotChanged(before, after, slot);
+    lines.push(
+      changed
+        ? describeSelection(after, slot, before)
+        : `I couldn't find ${slot === "activities" ? "other activities" : `another ${SLOT_NOUN[slot]}`} for these dates and budget, so I kept ${selectedName(before, slot)}.`
+    );
+  }
+
+  for (const slot of SLOT_ORDER) {
+    if (!skippedLocked.includes(slot)) continue;
+    lines.push(
+      `Kept your ${SLOT_NOUN[slot]} as ${isPlural(slot) ? "they are" : "it is"}: ${isPlural(slot) ? "they're" : "it's"} locked.`
+    );
+  }
+
+  lines.push(totalLine(after, before));
+  return lines.join("\n");
+}
+
+// ---------------------------------------------------------------------------
+// Deterministic slot detection: backs up the LLM router so "new
+// accommodations" or "other experiences" always reach the right slot.
+// ---------------------------------------------------------------------------
+
+const SLOT_PATTERNS: Record<SlotKey, RegExp> = {
+  flight: /\b(flights?|fly|flying|airlines?|planes?|layovers?)\b/i,
+  accommodation:
+    /\b(stays?|hotels?|accommodations?|accomodations?|lodging|apartments?|airbnbs?|rooms?|hostels?|guesthouses?|places? to stay|somewhere to stay|where (?:we|i) sleep)\b/i,
+  activities:
+    /\b(activit(?:y|ies)|experiences?|things to do|tours?|excursions?|sightseeing|attractions?|museums?)\b/i,
+};
+
+/** "keep the flight", "don't touch the hotel": slots the user wants left alone. */
+const KEEP_CLAUSE_RE =
+  /\b(?:keep(?:ing)?|leave|don'?t (?:change|touch)|do not (?:change|touch)|without changing)\b[^,.;!?]*?(?=,|\.|;|!|\?|\bbut\b|\band\b|\bthen\b|$)/gi;
+
+/** Imperative change requests ("give me", "different", "swap"). */
+const CHANGE_RE =
+  /\b(new|different|another|change|swap|replace|switch|cheaper|instead|re-?roll|find|give me|show me|get me|suggest)\b/i;
+
+/** Slots the message asks to change, ignoring slots it says to keep. */
+export function detectRequestedSlots(message: string): SlotKey[] {
+  const text = message.replace(KEEP_CLAUSE_RE, " ");
+  return SLOT_ORDER.filter((slot) => SLOT_PATTERNS[slot].test(text));
+}
+
+/** Combines the LLM's target slots with the slots the message names. */
+function resolveTargetSlots(
+  llmTargets: SlotKey[],
+  mentioned: SlotKey[]
+): SlotKey[] {
+  const llm = [...new Set(llmTargets)];
+  if (mentioned.length > 0) {
+    const both = mentioned.filter((slot) => llm.includes(slot));
+    return both.length > 0 ? both : mentioned;
+  }
+  return llm.length > 0 ? llm : [...SLOT_ORDER];
+}
+
+// Identity keys: provider IDs are not stable across searches (Duffel issues a
+// new offer ID every time), so "is this the same option?" compares what the
+// traveller would recognise instead.
+
+function flightKey(f: FlightOption): string {
+  return `${f.airlineCode}|${f.outboundDepartureTime}|${f.returnDepartureTime}`.toLowerCase();
+}
+
+function nameKey(option: { name: string }): string {
+  return option.name.trim().toLowerCase();
+}
+
+/** Name keys of the activities currently in the list. */
+function activityNames(workspace: TripWorkspaceState): Set<string> {
+  return new Set(workspace.slots.activities.items.map(nameKey));
+}
+
+function activitiesCost(workspace: TripWorkspaceState): number {
+  return workspace.slots.activities.items.reduce((sum, item) => sum + item.estimatedPrice, 0);
+}
+
+/** Stable reorder: options the user has not seen yet come first. */
+function unseenFirst<T>(items: T[], seen: Set<string>, key: (item: T) => string): T[] {
+  return [
+    ...items.filter((item) => !seen.has(key(item))),
+    ...items.filter((item) => seen.has(key(item))),
+  ];
+}
 
 export interface HandleAgentTurnParams {
   input: RunAgentInput;
@@ -316,86 +521,6 @@ function hydratePartialStays(
   return { selected, alternatives: alternatives.slice(0, MAX_ALTERNATIVES) };
 }
 
-function hydratePartialActivities(
-  primaryIds: string[] | undefined,
-  picks: CuratorAlternativePick[],
-  feasibleActivities: ActivityOption[]
-): { selected: ActivityOption; alternatives: ActivityAlternative[] } {
-  const byId = new Map(feasibleActivities.map((a) => [a.id, a]));
-  const pickedPrimary: ActivityOption[] = [];
-  const seenPrimary = new Set<string>();
-
-  for (const id of primaryIds ?? []) {
-    const candidate = byId.get(id);
-    if (!candidate || seenPrimary.has(candidate.id)) continue;
-    seenPrimary.add(candidate.id);
-    pickedPrimary.push(candidate);
-  }
-
-  if (pickedPrimary.length === 0 && feasibleActivities[0]) {
-    seenPrimary.add(feasibleActivities[0].id);
-    pickedPrimary.push(feasibleActivities[0]);
-  }
-
-  const first = pickedPrimary[0]!;
-  const selected: ActivityOption =
-    pickedPrimary.length === 1
-      ? first
-      : {
-          id: `bundle_${pickedPrimary.map((a) => a.id).join("_")}`,
-          provider: pickedPrimary.every((a) => a.provider === "geoapify")
-            ? "geoapify"
-            : first.provider,
-          name: pickedPrimary.map((a) => a.name).join(" + "),
-          category: "curated-bundle",
-          neighborhood: [...new Set(pickedPrimary.map((a) => a.neighborhood))].join(", "),
-          durationHours: roundCurrency(
-            pickedPrimary.reduce((s, a) => s + a.durationHours, 0)
-          ),
-          estimatedPrice: roundCurrency(
-            pickedPrimary.reduce((s, a) => s + a.estimatedPrice, 0)
-          ),
-          currency: first.currency,
-          weatherFriendly: pickedPrimary.every((a) => a.weatherFriendly === "indoor")
-            ? "indoor"
-            : pickedPrimary.every((a) => a.weatherFriendly === "outdoor")
-              ? "outdoor"
-              : "both",
-          description: `${pickedPrimary.length} curated experiences.`,
-        };
-
-  const seenAlt = new Set<string>(seenPrimary);
-  const alternatives: ActivityAlternative[] = [];
-
-  for (const pick of picks) {
-    if (alternatives.length >= MAX_ALTERNATIVES) break;
-    const candidate = byId.get(pick.id);
-    if (!candidate || seenAlt.has(candidate.id)) continue;
-    seenAlt.add(candidate.id);
-    alternatives.push({
-      ...candidate,
-      tradeoffArchetype: pick.tradeoffArchetype,
-      tradeoffLabel: pick.tradeoffLabel,
-      priceDelta: 0,
-    });
-  }
-
-  for (const candidate of feasibleActivities) {
-    if (alternatives.length >= MAX_ALTERNATIVES) break;
-    if (seenAlt.has(candidate.id)) continue;
-    seenAlt.add(candidate.id);
-    const archetype = ARCHETYPES[alternatives.length % ARCHETYPES.length] ?? "value";
-    alternatives.push({
-      ...candidate,
-      tradeoffArchetype: archetype,
-      tradeoffLabel: "Alternative activity",
-      priceDelta: 0,
-    });
-  }
-
-  return { selected, alternatives: alternatives.slice(0, MAX_ALTERNATIVES) };
-}
-
 async function runFullPipeline(params: {
   tripId: string;
   formIntent: Partial<VacationIntent>;
@@ -525,7 +650,11 @@ async function runFullPipeline(params: {
   emit.stateSnapshot(workspace);
   emit.textMessage(
     `msg_${randomUUID().slice(0, 8)}`,
-    `Planned your trip for ${workspace.selectedDates.start} to ${workspace.selectedDates.end} (${workspace.pricing.currency} ${workspace.pricing.grandTotal} total). ${workspace.windowRationale}`
+    [
+      `Your trip is ready: ${formatDateRange(workspace.selectedDates.start, workspace.selectedDates.end)}, staying at ${workspace.slots.accommodation.selected.name}.`,
+      totalLine(workspace),
+      "Ask me for a different stay, flight or activities.",
+    ].join("\n")
   );
 
   return workspace;
@@ -584,13 +713,15 @@ export async function handleAgentTurn(
   const classification = await generateStructured({
     schema: TurnClassificationSchema,
     instructions: [
-      "You are routing a follow-up user message for an existing vacation workspace.",
-      "Classify the user message into:",
-      "- 'partial_reroll': user wants to change or refine specific slots (e.g. 'quieter stays with a kitchen', 'cheaper flights', 'indoor activities') while keeping the trip destination/dates.",
-      "- 'new_search': user wants a completely different destination or completely different travel dates.",
-      "- 'answer_question': user is asking a question about the current itinerary, pricing, weather, or options.",
-      "For 'partial_reroll', list only the relevant slots in targetSlots ('flight', 'accommodation', 'activities') and populate intentPatch with requested constraints.",
-      "For 'answer_question', write a clear, accurate conversationalReply grounded strictly in the provided workspace state.",
+      "You route a follow-up message about an existing vacation plan.",
+      "The plan has three slots: 'flight', 'accommodation' (the stay / hotel) and 'activities' (experiences, things to do).",
+      "Classify the message as:",
+      "- 'partial_reroll': the user wants a different or better pick for one or more slots at the same destination and dates.",
+      "  Examples: 'give me new accommodations' -> ['accommodation']; 'other experiences' -> ['activities']; 'cheaper flight' -> ['flight']; 'make it cheaper' -> the slots that can save money; 'keep the flight, find a quieter hotel' -> ['accommodation'].",
+      "- 'new_search': the user wants a different destination or different travel dates.",
+      "- 'answer_question': the user only asks something and does not ask for a change.",
+      "For 'partial_reroll', put only the slots to change in targetSlots, and put concrete requirements in intentPatch (stayNotes for stay wishes like 'quiet' or 'kitchen'; activityTags/activityFreeText for activity wishes; budgets as numbers).",
+      "conversationalReply: for 'answer_question', answer in at most 2 short plain sentences, using only facts from currentWorkspace, with prices like '€420'. Never mention IDs, JSON or internal field names. For other actions, write a short acknowledgement.",
     ].join("\n"),
     prompt: JSON.stringify(
       {
@@ -601,17 +732,31 @@ export async function handleAgentTurn(
           weatherSummary: existingWorkspace.weatherSummary,
           pricing: existingWorkspace.pricing,
           slots: {
-            flight: {
-              locked: existingWorkspace.slots.flight.locked,
-              selected: existingWorkspace.slots.flight.selected,
-            },
-            accommodation: {
-              locked: existingWorkspace.slots.accommodation.locked,
-              selected: existingWorkspace.slots.accommodation.selected,
-            },
+            ...Object.fromEntries(
+              (["flight", "accommodation"] as const).map((slot) => [
+                slot,
+                {
+                  locked: existingWorkspace.slots[slot].locked,
+                  selected: existingWorkspace.slots[slot].selected,
+                  alternatives: existingWorkspace.slots[slot].alternatives.map(
+                    (alt) => ({
+                      name: "name" in alt ? alt.name : alt.airlineName,
+                      label: alt.tradeoffLabel,
+                      priceDelta: alt.priceDelta,
+                    })
+                  ),
+                },
+              ])
+            ),
             activities: {
               locked: existingWorkspace.slots.activities.locked,
-              selected: existingWorkspace.slots.activities.selected,
+              rankedList: existingWorkspace.slots.activities.items.map((a) => ({
+                name: a.name,
+                category: a.category,
+                neighborhood: a.neighborhood,
+                estimatedPrice: a.estimatedPrice,
+                weatherFriendly: a.weatherFriendly,
+              })),
             },
           },
         },
@@ -621,7 +766,17 @@ export async function handleAgentTurn(
     ),
   });
 
-  if (classification.action === "answer_question") {
+  // The LLM sometimes files a clear change request ("give me new
+  // accommodations") as a question; the message itself settles it.
+  const mentionedSlots = detectRequestedSlots(userMessage ?? "");
+  const action =
+    classification.action === "answer_question" &&
+    mentionedSlots.length > 0 &&
+    CHANGE_RE.test(userMessage ?? "")
+      ? "partial_reroll"
+      : classification.action;
+
+  if (action === "answer_question") {
     emit.textMessage(
       `msg_${randomUUID().slice(0, 8)}`,
       classification.conversationalReply
@@ -630,7 +785,7 @@ export async function handleAgentTurn(
     return;
   }
 
-  if (classification.action === "new_search") {
+  if (action === "new_search") {
     const patch = classification.intentPatch;
     const patchedFormIntent: Partial<VacationIntent> = {
       ...existingWorkspace.intent,
@@ -681,25 +836,34 @@ export async function handleAgentTurn(
   }
 
   // partial_reroll
-  const requestedSlots: SlotKey[] =
-    classification.targetSlots.length > 0
-      ? [...new Set(classification.targetSlots)]
-      : ["flight", "accommodation", "activities"];
-
+  const requestedSlots = resolveTargetSlots(
+    classification.targetSlots,
+    mentionedSlots
+  );
   const unlockedSlots = requestedSlots.filter(
     (slot) => !existingWorkspace.slots[slot].locked
   );
+  const skippedLocked = requestedSlots.filter(
+    (slot) => existingWorkspace.slots[slot].locked
+  );
 
   if (unlockedSlots.length === 0) {
-    const lockedNames = requestedSlots.join(", ");
+    const names = skippedLocked.map((slot) => SLOT_NOUN[slot]);
+    const list =
+      names.length > 1
+        ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
+        : names[0];
+    const plural = skippedLocked.length > 1 || isPlural(skippedLocked[0]!);
+    const them = plural ? "them" : "it";
     emit.textMessage(
       `msg_${randomUUID().slice(0, 8)}`,
-      `Your ${lockedNames} ${requestedSlots.length === 1 ? "slot is" : "slots are"} currently locked, so I kept your existing picks unchanged. Unlock ${requestedSlots.length === 1 ? "it" : "them"} if you'd like me to search for new options.`
+      `Your ${list} ${plural ? "are" : "is"} locked, so I left ${them} as is. Unlock ${them} on the card and ask again to get something new.`
     );
     emit.runFinished(threadId, runId);
     return;
   }
 
+  const before = existingWorkspace;
   const cloned = structuredClone(existingWorkspace);
   const patch = classification.intentPatch;
 
@@ -722,25 +886,9 @@ export async function handleAgentTurn(
     cloned.intent.activities.freeText = patch.activityFreeText;
   }
 
-  const rerollFlight = unlockedSlots.includes("flight");
-  const rerollStay = unlockedSlots.includes("accommodation");
-  const rerollActivities = unlockedSlots.includes("activities");
-
-  // Compute remaining budget after all frozen/locked slots
-  const frozenCost =
-    (rerollFlight ? 0 : cloned.slots.flight.selected.totalPrice) +
-    (rerollStay ? 0 : cloned.slots.accommodation.selected.totalPrice) +
-    (rerollActivities ? 0 : cloned.slots.activities.selected.estimatedPrice);
-
-  const remainingHardMax =
-    cloned.intent.budget.hardMax !== undefined
-      ? Math.max(0, roundCurrency(cloned.intent.budget.hardMax - frozenCost))
-      : undefined;
-
-  const remainingTarget =
-    cloned.intent.budget.target !== undefined
-      ? Math.max(0, roundCurrency(cloned.intent.budget.target - frozenCost))
-      : undefined;
+  const searchFlight = unlockedSlots.includes("flight");
+  const searchStay = unlockedSlots.includes("accommodation");
+  const searchActivities = unlockedSlots.includes("activities");
 
   const destination =
     cloned.intent.location.queries?.[0] ??
@@ -748,14 +896,13 @@ export async function handleAgentTurn(
   const originIata = cloned.slots.flight.selected.originIata;
   const destinationIata = cloned.slots.flight.selected.destinationIata;
   const currency = cloned.intent.budget.currency;
-  const coords = cloned.slots.activities.selected.coordinates ??
-    cloned.slots.activities.alternatives.find((a) => a.coordinates)
-      ?.coordinates ?? { lat: 0, lng: 0 };
+  const coords = cloned.slots.activities.items.find((a) => a.coordinates)
+    ?.coordinates ?? { lat: 0, lng: 0 };
 
   // Re-query ONLY unlocked slots
   emit.stepStarted("tool_search");
   const [freshFlights, freshStays, freshActivities] = await Promise.all([
-    rerollFlight
+    searchFlight
       ? (() => {
           if (!tools.searchFlights) {
             throw new Error("TravelToolProvider.searchFlights is required");
@@ -771,7 +918,7 @@ export async function handleAgentTurn(
           });
         })()
       : Promise.resolve<FlightOption[]>([]),
-    rerollStay
+    searchStay
       ? (() => {
           if (!tools.searchStays) {
             throw new Error("TravelToolProvider.searchStays is required");
@@ -791,7 +938,7 @@ export async function handleAgentTurn(
           });
         })()
       : Promise.resolve<StayOption[]>([]),
-    rerollActivities
+    searchActivities
       ? (() => {
           if (!tools.searchActivities) {
             throw new Error("TravelToolProvider.searchActivities is required");
@@ -810,8 +957,45 @@ export async function handleAgentTurn(
   ]);
   emit.stepFinished("tool_search");
 
-  // Feasibility filtering against remaining budget
+  // The user asked for something different, so the current pick is never a
+  // candidate: otherwise the same search returns the same hotel and the
+  // re-roll silently changes nothing.
+  const currentFlightKey = flightKey(before.slots.flight.selected);
+  const currentStayKey = nameKey(before.slots.accommodation.selected);
+  const currentActivityKeys = activityNames(before);
+
+  const flightCandidates = dedupeById(freshFlights).filter(
+    (f) => flightKey(f) !== currentFlightKey
+  );
+  const stayCandidates = dedupeById(freshStays).filter(
+    (s) => nameKey(s) !== currentStayKey
+  );
+  const activityCandidates = dedupeById(freshActivities).filter(
+    (a) => !currentActivityKeys.has(nameKey(a))
+  );
+
+  // A slot with nothing new to offer stays frozen at its current pick.
+  const rerollFlight = searchFlight && flightCandidates.length > 0;
+  const rerollStay = searchStay && stayCandidates.length > 0;
+  const rerollActivities = searchActivities && activityCandidates.length > 0;
+
+  // Feasibility filtering against the budget left after frozen slots
   emit.stepStarted("feasibility_filtering");
+  const frozenCost =
+    (rerollFlight ? 0 : cloned.slots.flight.selected.totalPrice) +
+    (rerollStay ? 0 : cloned.slots.accommodation.selected.totalPrice) +
+    (rerollActivities ? 0 : activitiesCost(cloned));
+
+  const remainingHardMax =
+    cloned.intent.budget.hardMax !== undefined
+      ? Math.max(0, roundCurrency(cloned.intent.budget.hardMax - frozenCost))
+      : undefined;
+
+  const remainingTarget =
+    cloned.intent.budget.target !== undefined
+      ? Math.max(0, roundCurrency(cloned.intent.budget.target - frozenCost))
+      : undefined;
+
   const scopedIntent: VacationIntent = {
     ...cloned.intent,
     budget: {
@@ -828,130 +1012,126 @@ export async function handleAgentTurn(
     },
   };
 
-  const flightInputForFeasibility: FlightOption[] = rerollFlight
-    ? dedupeById(freshFlights)
-    : [
-        {
-          ...cloned.slots.flight.selected,
-          departureDate: cloned.selectedDates.start,
-          returnDate: cloned.selectedDates.end,
-          totalPrice: 0,
-        },
-      ];
-
-  const stayInputForFeasibility: StayOption[] = rerollStay
-    ? dedupeById(freshStays)
-    : [
-        {
-          ...cloned.slots.accommodation.selected,
-          checkIn: cloned.selectedDates.start,
-          checkOut: cloned.selectedDates.end,
-          totalPrice: 0,
-        },
-      ];
-
   const feasibility = filterAndScoreCandidates({
     intent: scopedIntent,
-    flights: flightInputForFeasibility,
-    stays: stayInputForFeasibility,
-    activities: rerollActivities ? dedupeById(freshActivities) : [],
+    flights: rerollFlight
+      ? flightCandidates
+      : [
+          {
+            ...cloned.slots.flight.selected,
+            departureDate: cloned.selectedDates.start,
+            returnDate: cloned.selectedDates.end,
+            totalPrice: 0,
+          },
+        ],
+    stays: rerollStay
+      ? stayCandidates
+      : [
+          {
+            ...cloned.slots.accommodation.selected,
+            checkIn: cloned.selectedDates.start,
+            checkOut: cloned.selectedDates.end,
+            totalPrice: 0,
+          },
+        ],
+    activities: rerollActivities ? activityCandidates : [],
   });
+
+  // Options the user has never seen lead, so "new stays" means new stays.
+  const shownFlights = new Set(
+    before.slots.flight.alternatives.map(flightKey)
+  );
+  const shownStays = new Set(
+    before.slots.accommodation.alternatives.map(nameKey)
+  );
+  const feasibleFlights = rerollFlight
+    ? unseenFirst(feasibility.feasibleFlights, shownFlights, flightKey)
+    : [];
+  const feasibleStays = rerollStay
+    ? unseenFirst(feasibility.feasibleStays, shownStays, nameKey)
+    : [];
+  // Activities: the new ranked matches lead; if there are fewer than 8, the
+  // best of the previous list fills the rest.
+  if (rerollActivities && feasibility.feasibleActivities.length > 0) {
+    const fresh = feasibility.feasibleActivities.slice(0, MAX_ACTIVITIES);
+    const topUp = cloned.slots.activities.items.slice(
+      0,
+      MAX_ACTIVITIES - fresh.length
+    );
+    cloned.slots.activities = { items: [...fresh, ...topUp], locked: false };
+  }
   emit.stepFinished("feasibility_filtering");
 
-  // Partial curation for ONLY unlocked slots
   emit.stepStarted("curation");
-  const partialSelection = await generateStructured({
-    schema: PartialCurationSchema,
-    instructions: [
-      "You are performing a partial curation on ONLY the unlocked requested slots.",
-      "Select verified IDs ONLY from the provided candidate lists for the unlocked slots.",
-      "Provide up to 3 distinct alternatives (value, comfort, wildcard) per unlocked slot with short tradeoffLabels (<36 chars).",
-      "Write a concise summary (1-2 sentences) describing what was updated.",
-    ].join("\n"),
-    prompt: JSON.stringify(
-      {
-        userMessage: userMessage ?? "",
-        unlockedSlots,
-        remainingBudget: remainingHardMax,
-        ...(rerollFlight
-          ? {
-              feasibleFlights: feasibility.feasibleFlights.map((f) => ({
-                id: f.id,
-                airline: f.airlineName,
-                stops: f.stops,
-                durationMinutes: f.durationMinutes,
-                totalPrice: f.totalPrice,
-                currency: f.currency,
-              })),
-            }
-          : {}),
-        ...(rerollStay
-          ? {
-              feasibleStays: feasibility.feasibleStays.map((s) => ({
-                id: s.id,
-                name: s.name,
-                neighborhood: s.neighborhood,
-                rating: s.rating,
-                totalPrice: s.totalPrice,
-                currency: s.currency,
-                amenities: s.amenities.slice(0, 5),
-              })),
-            }
-          : {}),
-        ...(rerollActivities
-          ? {
-              feasibleActivities: feasibility.feasibleActivities.map((a) => ({
-                id: a.id,
-                name: a.name,
-                category: a.category,
-                estimatedPrice: a.estimatedPrice,
-                weatherFriendly: a.weatherFriendly,
-              })),
-            }
-          : {}),
-      },
-      null,
-      2
-    ),
-  });
+  const slotsToChange: SlotKey[] = [
+    ...(feasibleFlights.length > 0 ? (["flight"] as const) : []),
+    ...(feasibleStays.length > 0 ? (["accommodation"] as const) : []),
+  ];
 
-  if (rerollFlight && feasibility.feasibleFlights.length > 0) {
-    const hydratedFlight = hydratePartialFlights(
-      partialSelection.primaryFlightId,
-      partialSelection.flightAlternatives ?? [],
-      feasibility.feasibleFlights
-    );
-    cloned.slots.flight = {
-      selected: hydratedFlight.selected,
-      alternatives: hydratedFlight.alternatives,
-      locked: false,
-    };
-  }
+  if (slotsToChange.length > 0) {
+    const partialSelection = await generateStructured({
+      schema: PartialCurationSchema,
+      instructions: [
+        "Pick new options for the trip slots listed in slotsToChange, using ONLY IDs from the candidate lists.",
+        "The traveller's current pick is not in the lists: they asked for something different.",
+        "Choose the primary option that best fits userMessage. Prefer candidates with previouslyShown=false, unless one with previouslyShown=true clearly fits the request better (for example the cheapest when they asked for cheaper).",
+        "Then pick up to 3 distinct alternatives per slot (value, comfort, wildcard) with plain tradeoffLabels under 36 characters, e.g. 'Cheaper, further out' or 'Top rated, near the beach'.",
+      ].join("\n"),
+      prompt: JSON.stringify(
+        {
+          userMessage: userMessage ?? "",
+          slotsToChange,
+          remainingBudget: remainingHardMax,
+          currency,
+          ...(feasibleFlights.length > 0
+            ? {
+                feasibleFlights: feasibleFlights.map((f) => ({
+                  id: f.id,
+                  airline: f.airlineName,
+                  stops: f.stops,
+                  durationMinutes: f.durationMinutes,
+                  totalPrice: f.totalPrice,
+                  previouslyShown: shownFlights.has(flightKey(f)),
+                })),
+              }
+            : {}),
+          ...(feasibleStays.length > 0
+            ? {
+                feasibleStays: feasibleStays.map((s) => ({
+                  id: s.id,
+                  name: s.name,
+                  neighborhood: s.neighborhood,
+                  rating: s.rating,
+                  totalPrice: s.totalPrice,
+                  amenities: s.amenities.slice(0, 5),
+                  previouslyShown: shownStays.has(nameKey(s)),
+                })),
+              }
+            : {}),
+        },
+        null,
+        2
+      ),
+    });
 
-  if (rerollStay && feasibility.feasibleStays.length > 0) {
-    const hydratedStay = hydratePartialStays(
-      partialSelection.primaryStayId,
-      partialSelection.stayAlternatives ?? [],
-      feasibility.feasibleStays
-    );
-    cloned.slots.accommodation = {
-      selected: hydratedStay.selected,
-      alternatives: hydratedStay.alternatives,
-      locked: false,
-    };
-  }
+    if (feasibleFlights.length > 0) {
+      const hydrated = hydratePartialFlights(
+        partialSelection.primaryFlightId,
+        partialSelection.flightAlternatives ?? [],
+        feasibleFlights
+      );
+      cloned.slots.flight = { ...hydrated, locked: false };
+    }
 
-  if (rerollActivities && feasibility.feasibleActivities.length > 0) {
-    const hydratedActivities = hydratePartialActivities(
-      partialSelection.primaryActivityIds,
-      partialSelection.activityAlternatives ?? [],
-      feasibility.feasibleActivities
-    );
-    cloned.slots.activities = {
-      selected: hydratedActivities.selected,
-      alternatives: hydratedActivities.alternatives,
-      locked: false,
-    };
+    if (feasibleStays.length > 0) {
+      const hydrated = hydratePartialStays(
+        partialSelection.primaryStayId,
+        partialSelection.stayAlternatives ?? [],
+        feasibleStays
+      );
+      cloned.slots.accommodation = { ...hydrated, locked: false };
+    }
+
   }
 
   cloned.pricing.lastVerifiedAt = new Date().toISOString();
@@ -964,7 +1144,12 @@ export async function handleAgentTurn(
   emit.stateSnapshot(updatedWorkspace);
   emit.textMessage(
     `msg_${randomUUID().slice(0, 8)}`,
-    partialSelection.summary
+    describeReroll({
+      before,
+      after: updatedWorkspace,
+      requested: unlockedSlots,
+      skippedLocked,
+    })
   );
   emit.runFinished(threadId, runId);
 }

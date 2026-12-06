@@ -52,9 +52,10 @@ describe.each(["mock-trip.json", "mock-trip-resync.json"])("%s", (name) => {
     }
   });
 
-  it("offers exactly one alternative per archetype in every slot", () => {
+  it("lists 8 activities and one alternative per archetype for flight and stay", () => {
     const { slots } = loadFixture(name);
-    for (const slot of Object.values(slots)) {
+    expect(slots.activities.items).toHaveLength(8);
+    for (const slot of [slots.flight, slots.accommodation]) {
       expect(slot.alternatives.map((alt) => alt.tradeoffArchetype)).toEqual([
         "value",
         "comfort",
