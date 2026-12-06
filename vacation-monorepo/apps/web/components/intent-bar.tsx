@@ -33,7 +33,6 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { ModeBadge } from "@/components/trip/mode-badge";
 import {
   DEMO_PRESETS,
   QUICK_TAGS,
@@ -743,7 +742,6 @@ export function IntentBar({
         </div>
 
         <div className={styles.controlsRow}>
-          <ModeBadge />
           {historyControl}
           <Tooltip>
             <TooltipTrigger asChild>

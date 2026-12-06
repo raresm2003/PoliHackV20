@@ -16,7 +16,7 @@ export function Providers({ children }: { children: ReactNode }) {
   // Components refuses to prerender; Suspense moves it to request time.
   return (
     <Suspense fallback={null}>
-      <CopilotKitProvider runtimeUrl={COPILOTKIT_RUNTIME_PATH} showDevConsole="auto">
+      <CopilotKitProvider runtimeUrl={COPILOTKIT_RUNTIME_PATH} showDevConsole={false}>
         {content}
       </CopilotKitProvider>
     </Suspense>

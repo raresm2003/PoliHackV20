@@ -144,6 +144,12 @@ interface StayRate {
   cancellationPolicy: "Free cancellation" | "Non-refundable";
 }
 
+/** Public Google Maps lookup for the property, so users can verify it is a real place. */
+function hotelMapsUrl(name: string, neighborhood: string, city: string): string {
+  const parts = [name, neighborhood, city].filter((part, i, all) => part && all.indexOf(part) === i);
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(parts.join(", "))}`;
+}
+
 function liteApiHeaders(): Record<string, string> {
   const apiKey = process.env.LITEAPI_API_KEY?.trim();
   if (!apiKey) throw new UpstreamApiError(LITEAPI_HOST, null, "LITEAPI_API_KEY is required.");
@@ -381,7 +387,7 @@ function rankPricedStays<T extends { stay: StayOption; quality: number }>(option
 }
 
 const searchStaysCached = withRedisCache<SearchStaysParams & HotelLocation & { center?: { lat: number; lng: number } }, StayOption[]>({
-  namespace: `liteapi:stays:v5:${stayProvider()}`,
+  namespace: `liteapi:stays:v6:${stayProvider()}`,
   ttlSeconds: 900,
   keyBuilder: (params) => JSON.stringify([
     params.cityName.trim(),
@@ -464,6 +470,7 @@ const searchStaysCached = withRedisCache<SearchStaysParams & HotelLocation & { c
         amenities: hotel.amenities,
         imageUrl: hotel.imageUrl,
         cancellationPolicy: rate.cancellationPolicy,
+        deepLinkUrl: hotelMapsUrl(hotel.name, hotel.neighborhood, params.cityName.trim()),
         ...(hotel.stars !== undefined ? { stars: hotel.stars } : {}),
         ...(candidate?.distanceKm !== undefined ? { distanceKm: Math.round(candidate.distanceKm * 10) / 10 } : {}),
       });

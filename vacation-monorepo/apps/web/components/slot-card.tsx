@@ -35,7 +35,7 @@ export interface SlotCardProps {
   resyncing: boolean;
   /** Some resync is running, so swaps are paused everywhere. */
   busy: boolean;
-  /** Micro-badge text after a swap in this slot, e.g. "Instant swap (0ms · no LLM)". */
+  /** Micro-badge text after a swap in this slot, e.g. "Updated". */
   feedback: string | null;
   onSwap: (alternativeId: string) => void;
   onToggleLock: () => void;

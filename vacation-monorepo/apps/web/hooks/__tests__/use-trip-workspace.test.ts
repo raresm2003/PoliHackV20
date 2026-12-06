@@ -75,7 +75,7 @@ describe("useTripWorkspace (mock mode)", () => {
     // Instant path: no resync, and the card gets its 0-LLM badge.
     expect(hook.result.current.resyncingSlots).toEqual([]);
     expect(hook.result.current.swapFeedback).toMatchObject({ slot: "accommodation" });
-    expect(hook.result.current.swapFeedback?.label).toMatch(/^Instant swap \(\d+ms · no LLM\)$/);
+    expect(hook.result.current.swapFeedback?.label).toBe("Updated");
   });
 
   it("re-syncs stay and activities when a Wildcard flight shifts the dates", async () => {

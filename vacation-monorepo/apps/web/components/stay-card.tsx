@@ -1,6 +1,6 @@
 "use client";
 
-import { BedDouble } from "lucide-react";
+import { BedDouble, ExternalLink } from "lucide-react";
 import type { StayOption } from "@vacation/contracts";
 import { SlotCard, type SlotCardProps } from "@/components/slot-card";
 import { SwapTray } from "@/components/swap-tray";
@@ -8,6 +8,9 @@ import { formatDateRange, formatMoney, nightsBetween } from "@/lib/workspace-ops
 import { stayCard as styles } from "@/styles/trip.styles";
 
 const rating = (s: StayOption) => `★ ${s.rating.toFixed(1)} (${s.reviewCount.toLocaleString("en")})`;
+const listingUrl = (s: StayOption) =>
+  s.deepLinkUrl ??
+  `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${s.name}, ${s.neighborhood}`)}`;
 const nights = (s: StayOption) => nightsBetween(s.checkIn, s.checkOut);
 
 export function StayCard({ workspace, resyncing, busy, feedback, onSwap, onToggleLock }: SlotCardProps) {
@@ -48,6 +51,14 @@ export function StayCard({ workspace, resyncing, busy, feedback, onSwap, onToggl
         {nights(selected)} nights × {formatMoney(selected.nightlyPrice, selected.currency)} ·{" "}
         {formatDateRange(selected.checkIn, selected.checkOut)}
       </p>
+      <a
+        href={listingUrl(selected)}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={`${styles.detail} underline-offset-2 hover:underline`}
+      >
+        <ExternalLink className="size-3.5" aria-hidden /> View property
+      </a>
       <p className={styles.price}>{formatMoney(selected.totalPrice, selected.currency)}</p>
     </SlotCard>
   );

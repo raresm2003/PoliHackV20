@@ -20,6 +20,7 @@ import {
   formatDateRange,
   instantSwapLabel,
   needsDateResync,
+  nightsBetween,
   relabelAlternatives,
   reprice,
   resyncStayToFlight,
@@ -48,7 +49,7 @@ export type RailMessage =
   | { id: string; role: "user" | "assistant"; content: string }
   | { id: string; role: "activity"; activity: ActivityMessage };
 
-/** Micro-badge shown on a card after a swap, e.g. "Instant swap (0ms · no LLM)". */
+/** Micro-badge shown on a card after a swap, e.g. "Updated". */
 export interface SwapFeedback {
   slot: SlotKey;
   label: string;
@@ -263,7 +264,10 @@ function useMockTripWorkspace(): TripWorkspaceApi {
       const run = ++generation.current;
       const usesFixture =
         request.alternativeId === MOCK_TRIP_RESYNC.slots.flight.selected.id && isPristineMockTrip(current);
-      const moved = withSlotLocked(reprice(swapSlotOption(current, "flight", request.alternativeId)), "flight", true);
+      const swapped = withSlotLocked(swapSlotOption(current, "flight", request.alternativeId), "flight", true);
+      // The stay follows the new flight dates at once, so totals never lag.
+      const { state: movedState, notice: movedNotice } = resyncStayToFlight(swapped);
+      const moved = reprice(movedState);
       commit(moved);
       resyncing.current = true;
       setSwapFeedback(null);
@@ -283,10 +287,8 @@ function useMockTripWorkspace(): TripWorkspaceApi {
           `Your flight now runs ${formatDateRange(next.selectedDates.start, next.selectedDates.end)}, so ${next.slots.accommodation.selected.name} moved to match.`
         );
       } else {
-        // No fixture for this combination: move the stay dates deterministically.
-        const { state, notice } = resyncStayToFlight(latest);
-        commit(reprice(state));
-        setResyncNotice(notice);
+        // No fixture for this combination: the stay already moved deterministically.
+        setResyncNotice(movedNotice);
       }
       setResyncingSlots([]);
     },
@@ -624,8 +626,16 @@ function useLiveTripWorkspace(): TripWorkspaceApi {
       try {
         // The orchestrator moves the dates and pins the new flight.
         const result = await postSwap(workspace, slot, alternativeId);
-        const moved = reprice(withLocksFrom(result.workspace, workspaceRef.current ?? workspace));
-        setSharedWorkspace(withSlotLocked(moved, "flight", true));
+        const swapped = withSlotLocked(
+          reprice(withLocksFrom(result.workspace, workspaceRef.current ?? workspace)),
+          "flight",
+          true
+        );
+        // Move the stay to the new dates at its nightly rate right away, so the
+        // stay length and every total follow the flight before the (slow)
+        // orchestrator resync answers.
+        const moved = reprice(resyncStayToFlight(swapped).state);
+        setSharedWorkspace(moved);
         if (!result.requiresDateResync) {
           setNotice(null);
           return;
@@ -633,10 +643,14 @@ function useLiveTripWorkspace(): TripWorkspaceApi {
         setNotice(result.resyncReason ?? "Your flight dates changed. Re-syncing your stay…");
         let resynced: TripWorkspaceState;
         try {
-          resynced = await postResync(withSlotLocked(moved, "flight", true));
+          resynced = await postResync(swapped);
         } catch (error) {
-          // The flight did move; only the stay is still on the old dates.
-          setNotice(`Your flight moved, but re-syncing the stay failed: ${errorMessage(error)}`);
+          // The stay already follows the flight at its nightly rate; only the
+          // fresh search for the new dates failed.
+          const stay = moved.slots.accommodation.selected;
+          setNotice(
+            `Your flight moved, so ${stay.name} now runs ${nightsBetween(stay.checkIn, stay.checkOut)} nights at its usual nightly rate (couldn't refresh stays: ${errorMessage(error)}).`
+          );
           return;
         }
         const latest = workspaceRef.current ?? resynced;

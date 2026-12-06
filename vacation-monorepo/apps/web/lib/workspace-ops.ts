@@ -142,8 +142,8 @@ export function withActivityLockToggled(state: TripWorkspaceState, activityId: s
   };
 }
 
-export function instantSwapLabel(elapsedMs: number): string {
-  return `Instant swap (${Math.round(elapsedMs)}ms · no LLM)`;
+export function instantSwapLabel(_elapsedMs: number): string {
+  return "Updated";
 }
 
 export function swapSlotOption(
@@ -179,9 +179,14 @@ export function resyncStayToFlight(state: TripWorkspaceState): {
   notice: string | null;
 } {
   const { departureDate, returnDate } = state.slots.flight.selected;
+  const stay = state.slots.accommodation.selected;
+  // Compare against the stay too: the orchestrator's swap already moves
+  // `selectedDates`, but leaves the stay on the old dates.
   if (
     departureDate === state.selectedDates.start &&
-    returnDate === state.selectedDates.end
+    returnDate === state.selectedDates.end &&
+    stay.checkIn === departureDate &&
+    stay.checkOut === returnDate
   ) {
     return { state, notice: null };
   }

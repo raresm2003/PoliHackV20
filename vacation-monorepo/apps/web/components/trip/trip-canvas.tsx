@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { Circle, CircleCheck, CloudRain, Database, Info, LoaderCircle, Lock, Sun, TrainFront } from "lucide-react";
+import { Circle, CircleCheck, CloudRain, Info, LoaderCircle, Lock, Sun, TrainFront } from "lucide-react";
 import { isCheckoutReady, isWithinForecastHorizon, type TripWorkspaceState } from "@vacation/contracts";
 import { ActivitiesCard } from "@/components/activities-card";
 import { FlightCard } from "@/components/flight-card";
@@ -17,8 +17,30 @@ import { formatDateRange, formatMoney, nightsBetween } from "@/lib/workspace-ops
 import { cn } from "@/lib/utils";
 import { tripCanvas as styles } from "@/styles/trip.styles";
 
-function BudgetSummary({ workspace }: { workspace: TripWorkspaceState }) {
+/**
+ * What the traveller is actually booking: the flight, the stay and only the
+ * activities they locked, so the budget bar moves as soon as one is picked.
+ */
+function bookedPricing(workspace: TripWorkspaceState) {
   const { pricing, intent } = workspace;
+  const { activities, total } = checkoutItems(workspace);
+  const round = (value: number) => Math.round(value * 100) / 100;
+  const activitiesTotal = round(activities.reduce((sum, item) => sum + item.estimatedPrice, 0));
+  const grandTotal = round(total);
+  const { target, hardMax } = intent.budget;
+  const reference = target ?? hardMax;
+  return {
+    ...pricing,
+    activitiesTotal,
+    grandTotal,
+    remainingBudget: reference !== undefined ? round(reference - grandTotal) : undefined,
+    withinHardMax: hardMax !== undefined ? grandTotal <= hardMax : true,
+  };
+}
+
+function BudgetSummary({ workspace }: { workspace: TripWorkspaceState }) {
+  const { intent } = workspace;
+  const pricing = bookedPricing(workspace);
   const { target, hardMax } = intent.budget;
   const scale = Math.max(hardMax ?? 0, target ?? 0, pricing.grandTotal) || 1;
   const pct = (value: number) => `${Math.min(100, (value / scale) * 100)}%`;
@@ -156,12 +178,6 @@ function Shell({ children }: { children: ReactNode }) {
   );
 }
 
-const DATA_SOURCE: Record<TripWorkspaceState["dataSource"], { label: string; hint: string }> = {
-  live: { label: "Live Data", hint: "Real fares and rates from Duffel and LiteAPI" },
-  sandbox: { label: "Sandbox Data", hint: "Prices from the Duffel and LiteAPI sandboxes, not bookable fares" },
-  mock: { label: "Mock Data", hint: "Made-up demo data" },
-};
-
 const SLOT_CARDS: Array<{ slot: SlotKey; Card: (props: SlotCardProps) => ReactNode }> = [
   { slot: "flight", Card: FlightCard },
   { slot: "accommodation", Card: StayCard },
@@ -221,10 +237,6 @@ export function TripCanvas({
             <p className={styles.rationale}>{workspace.windowRationale}</p>
           </div>
           <div className={styles.headerBadges}>
-            <Badge variant="outline" className={styles.dataBadge} title={DATA_SOURCE[workspace.dataSource].hint}>
-              <Database className={styles.dataBadgeIcon} />
-              {DATA_SOURCE[workspace.dataSource].label}
-            </Badge>
             {forecast && (
               <Badge variant="secondary" className={styles.weatherBadge} title={forecast.summary}>
                 <WeatherIcon className={styles.weatherBadgeIcon} />
@@ -276,7 +288,7 @@ export function TripCanvas({
         <BudgetSummary workspace={workspace} />
         <CheckoutBar workspace={workspace} />
         <p className={styles.verifiedText}>
-          {{ live: "Live prices", sandbox: "Sandbox prices", mock: "Mock data" }[workspace.dataSource]} · last verified{" "}
+          Prices last verified{" "}
           {new Date(pricing.lastVerifiedAt).toLocaleString("en-US", {
             timeZone: "UTC",
             dateStyle: "medium",

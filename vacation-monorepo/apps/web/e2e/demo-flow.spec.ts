@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-/** "€1,270" → 1270 */
+/** "€1,060" → 1060 */
 const euros = (text: string | null) => Number((text ?? "").replace(/[^\d.-]/g, ""));
 
 /**
@@ -25,7 +25,7 @@ test("3-act demo: plan, instant swap, locked-slot re-roll", async ({ page }) => 
   await expect(page.locator("[data-testid^='slot-card-']")).toHaveCount(3);
 
   const total = page.getByTestId("grand-total");
-  await expect(total).toHaveText("€1,270");
+  await expect(total).toHaveText("€1,060");
 
   // ---- Act 2: 0-LLM swap to the stay's Value pick ----
   const stay = page.getByTestId("slot-card-stay");
@@ -38,9 +38,9 @@ test("3-act demo: plan, instant swap, locked-slot re-roll", async ({ page }) => 
   await valuePick.getByRole("button", { name: /^Swap stay to / }).click();
 
   // "Immediately": the total is updated in the same render, no search step.
-  await expect(total).toHaveText("€1,110", { timeout: 1_000 });
+  await expect(total).toHaveText("€900", { timeout: 1_000 });
   expect(before - euros(await total.textContent())).toBe(160);
-  await expect(stay.getByText(/Instant swap \(\d+ms · no LLM\)/)).toBeVisible();
+  await expect(stay.getByText("Updated")).toBeVisible();
 
   // ---- Act 3: pin the flight, then ask the copilot for a quieter stay ----
   await flight.getByRole("button", { name: "Lock Flight" }).click();
