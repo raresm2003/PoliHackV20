@@ -2,6 +2,7 @@ import { z } from "zod";
 import { VacationIntentSchema } from "./intent.js";
 import {
   ActivityOptionSchema,
+  type ActivityOption,
   FlightAlternativeSchema,
   FlightOptionSchema,
   StayAlternativeSchema,
@@ -62,6 +63,22 @@ export const ActivitiesSlotSchema = z.object({
   locked: z.boolean(),
 });
 
+/**
+ * Keeps every activity the traveller locked when a new ranked list replaces
+ * `current`: locked items lead, then the new list without duplicates.
+ */
+export function keepLockedActivities(
+  current: ActivityOption[],
+  next: ActivityOption[]
+): ActivityOption[] {
+  const locked = current.filter((item) => item.locked);
+  const lockedKeys = new Set(locked.flatMap((item) => [item.id, item.name.toLowerCase()]));
+  const rest = next
+    .filter((item) => !lockedKeys.has(item.id) && !lockedKeys.has(item.name.toLowerCase()))
+    .map((item) => ({ ...item, locked: false }));
+  return [...locked, ...rest].slice(0, Math.max(MAX_ACTIVITIES, locked.length));
+}
+
 export const WorkspaceSlotsSchema = z.object({
   flight: FlightSlotSchema,
   accommodation: AccommodationSlotSchema,
@@ -83,6 +100,20 @@ export const WorkspacePricingSchema = z.object({
   lastVerifiedAt: z.iso.datetime({ offset: true }),
 });
 
+/**
+ * Set when the destination has no airport of its own and the nearest one is
+ * far enough that the traveller needs a train, bus or car for the last leg.
+ */
+export const GroundTransferSchema = z.object({
+  airportIata: z.string().trim().regex(/^[A-Za-z]{3}$/).transform((code) => code.toUpperCase()),
+  airportCity: z.string().trim().min(1),
+  destinationCity: z.string().trim().min(1),
+  distanceKm: z.number().nonnegative(),
+});
+
+/** Airport-to-destination distance (straight line, km) above which a ground transfer is flagged. */
+export const GROUND_TRANSFER_THRESHOLD_KM = 40;
+
 /** live = real fares and rates; sandbox = provider test data; mock = local fixtures. */
 export const WorkspaceDataSourceSchema = z.enum(["live", "sandbox", "mock"]);
 
@@ -101,7 +132,13 @@ export const TripWorkspaceStateSchema = z.object({
   slots: WorkspaceSlotsSchema,
   pricing: WorkspacePricingSchema,
   dataSource: WorkspaceDataSourceSchema,
+  groundTransfer: GroundTransferSchema.optional(),
 });
+
+/** Checkout opens once the flight and stay are locked; activities are optional. */
+export function isCheckoutReady(state: Pick<TripWorkspaceState, "slots">): boolean {
+  return state.slots.flight.locked && state.slots.accommodation.locked;
+}
 
 export type SelectedDates = z.infer<typeof SelectedDatesSchema>;
 export type WeatherSummary = z.infer<typeof WeatherSummarySchema>;
@@ -110,5 +147,6 @@ export type AccommodationSlot = z.infer<typeof AccommodationSlotSchema>;
 export type ActivitiesSlot = z.infer<typeof ActivitiesSlotSchema>;
 export type WorkspaceSlots = z.infer<typeof WorkspaceSlotsSchema>;
 export type WorkspacePricing = z.infer<typeof WorkspacePricingSchema>;
+export type GroundTransfer = z.infer<typeof GroundTransferSchema>;
 export type WorkspaceDataSource = z.infer<typeof WorkspaceDataSourceSchema>;
 export type TripWorkspaceState = z.infer<typeof TripWorkspaceStateSchema>;

@@ -113,6 +113,8 @@ export const ActivityOptionSchema = z.object({
   matchedInterests: z.array(z.string().min(1)).optional(),
   /** 0-10 notability/quality estimate; higher means a stronger recommendation. */
   relevanceScore: z.number().min(0).max(10).optional(),
+  /** The traveller pinned this activity: rerolls keep it and checkout books it. */
+  locked: z.boolean().optional(),
 });
 
 export const FlightAlternativeSchema = FlightOptionSchema.extend(

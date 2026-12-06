@@ -1,13 +1,15 @@
 "use client";
 
-import type { ReactNode } from "react";
-import { Circle, CircleCheck, CloudRain, Database, Info, LoaderCircle, Sun } from "lucide-react";
-import { isWithinForecastHorizon, type TripWorkspaceState } from "@vacation/contracts";
+import { useState, type ReactNode } from "react";
+import { Circle, CircleCheck, CloudRain, Database, Info, LoaderCircle, Lock, Sun, TrainFront } from "lucide-react";
+import { isCheckoutReady, isWithinForecastHorizon, type TripWorkspaceState } from "@vacation/contracts";
 import { ActivitiesCard } from "@/components/activities-card";
 import { FlightCard } from "@/components/flight-card";
 import type { SlotCardProps } from "@/components/slot-card";
 import { StayCard } from "@/components/stay-card";
+import { TripCheckout, checkoutItems } from "@/components/trip/trip-checkout";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import type { SlotKey, StatusStep, TripWorkspaceApi } from "@/hooks/use-trip-workspace";
@@ -64,6 +66,38 @@ function BudgetSummary({ workspace }: { workspace: TripWorkspaceState }) {
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+/** Locking the flight and stay unlocks checkout; locked activities ride along. */
+function CheckoutBar({ workspace }: { workspace: TripWorkspaceState }) {
+  const [open, setOpen] = useState(false);
+  const ready = isCheckoutReady(workspace);
+  const { flight, accommodation } = workspace.slots;
+
+  if (!ready) {
+    const missing = [!flight.locked && "flight", !accommodation.locked && "stay"].filter(Boolean).join(" and ");
+    return (
+      <div className={styles.checkoutBar}>
+        <span className={styles.checkoutText}>
+          <Lock className="mr-2 inline size-4 align-[-3px]" />
+          Lock your {missing} to check out. Lock any activities you want to book too.
+        </span>
+      </div>
+    );
+  }
+
+  const { activities, total } = checkoutItems(workspace);
+  return (
+    <div className={styles.checkoutBar}>
+      <span className={styles.checkoutTextReady}>
+        Flight and stay locked{activities.length > 0 ? `, plus ${activities.length} ${activities.length === 1 ? "activity" : "activities"}` : ""}.
+      </span>
+      <Button type="button" className={styles.checkoutButton} onClick={() => setOpen(true)}>
+        Checkout · {formatMoney(total, workspace.pricing.currency)}
+      </Button>
+      <TripCheckout workspace={workspace} open={open} onOpenChange={setOpen} />
+    </div>
   );
 }
 
@@ -143,12 +177,14 @@ export function TripCanvas({
   swapFeedback,
   onSwap,
   onToggleLock,
+  onToggleActivityLock,
 }: Pick<
   TripWorkspaceApi,
   "workspace" | "isSearching" | "statusSteps" | "resyncNotice" | "resyncingSlots" | "swapFeedback"
 > & {
   onSwap: TripWorkspaceApi["swapSlot"];
   onToggleLock: TripWorkspaceApi["toggleLock"];
+  onToggleActivityLock: TripWorkspaceApi["toggleActivityLock"];
 }) {
   if (isSearching && statusSteps.length > 0) {
     return (
@@ -198,6 +234,18 @@ export function TripCanvas({
           </div>
         </header>
 
+        {workspace.groundTransfer && (
+          <div role="note" className={styles.groundNotice}>
+            <TrainFront className={styles.groundNoticeIcon} />
+            <span>
+              {workspace.groundTransfer.destinationCity} has no airport of its own. The nearest is{" "}
+              <b>{workspace.groundTransfer.airportCity} ({workspace.groundTransfer.airportIata})</b>, about{" "}
+              {workspace.groundTransfer.distanceKm} km away, so you&apos;ll need to catch a train or bus, or rent a car,
+              to finish the trip.
+            </span>
+          </div>
+        )}
+
         {resyncNotice && (
           <div role="status" className={styles.resyncNotice}>
             {busy ? (
@@ -219,12 +267,14 @@ export function TripCanvas({
               feedback={swapFeedback?.slot === slot ? swapFeedback.label : null}
               onSwap={(id) => void onSwap(slot, id)}
               onToggleLock={() => onToggleLock(slot)}
+              onToggleActivityLock={onToggleActivityLock}
             />
           ))}
         </div>
 
         <Separator />
         <BudgetSummary workspace={workspace} />
+        <CheckoutBar workspace={workspace} />
         <p className={styles.verifiedText}>
           {{ live: "Live prices", sandbox: "Sandbox prices", mock: "Mock data" }[workspace.dataSource]} · last verified{" "}
           {new Date(pricing.lastVerifiedAt).toLocaleString("en-US", {

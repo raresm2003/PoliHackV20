@@ -1,7 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetClose, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { FREE_TRIP_SEARCHES } from "@/components/trip/trip-search-session";
 import { formatMoney } from "@/lib/workspace-ops";
 
@@ -14,22 +14,22 @@ export function TripPaywall({ open, onOpenChange, onConfirm }: {
 }) {
   const fee = formatMoney(DEMO_SERVICE_FEE_EUR);
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="bottom" className="gap-0 sm:inset-x-auto sm:left-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:rounded-t-xl">
-        <SheetHeader>
-          <SheetTitle>Unlock more trip searches</SheetTitle>
-          <SheetDescription className="mt-2">
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Unlock more trip searches</DialogTitle>
+          <DialogDescription className="mt-2">
             You&apos;ve used all {FREE_TRIP_SEARCHES} complimentary trip searches. A {fee} service fee unlocks unlimited planning for this page session.
-          </SheetDescription>
+          </DialogDescription>
           <p className="mt-2 text-sm text-muted-foreground">This is a simulation. No actual payment is processed.</p>
-        </SheetHeader>
-        <SheetFooter className="flex-row justify-end">
-          <SheetClose asChild>
+        </DialogHeader>
+        <DialogFooter>
+          <DialogClose asChild>
             <Button type="button" variant="outline">Cancel</Button>
-          </SheetClose>
+          </DialogClose>
           <Button type="button" onClick={onConfirm}>Simulate payment · {fee}</Button>
-        </SheetFooter>
-      </SheetContent>
-    </Sheet>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -22,6 +22,10 @@ export const CandidateDestinationSchema = z.object({
     .transform((code) => code.toUpperCase()),
   lat: z.number().min(-90).max(90),
   lng: z.number().min(-180).max(180),
+  /** City the airport is named after or sits in (e.g. "Sibiu" for SBZ). */
+  airportCity: z.string().trim().min(1).optional(),
+  airportLat: z.number().min(-90).max(90).optional(),
+  airportLng: z.number().min(-180).max(180).optional(),
 });
 
 export type CandidateDestination = z.infer<typeof CandidateDestinationSchema>;
@@ -437,6 +441,7 @@ export async function planIntentAndWindows(
     "1. Preserve explicit form numbers and fields (party.adults, budget.hardMax, budget.target, budget.currency, period.mode, period.startDate, period.endDate, period.tripLengthDays, location.originQuery, location.originIata) verbatim UNLESS userMessage explicitly and directly overrides them.",
     "2. If location.mode is 'flexible' or 'open', return 1 to 2 concrete candidateDestinations (each with city, country, 3-letter uppercase iataCode, lat, lng) matching the destination preferences, the departure city, and maxFlightHours if given.",
     "3. If location.mode is 'exact', return 1 concrete candidateDestination matching location.queries.",
+    "3b. For every candidateDestination: city, lat and lng describe the destination town itself. iataCode is the NEAREST airport with scheduled commercial passenger flights; if the town has no such airport, pick the closest one in another city (e.g. Alba Iulia -> SBZ Sibiu). Always set airportCity (the city the airport serves), airportLat and airportLng (the airport's own coordinates).",
     "4. Ensure endDate >= startDate, tripLengthDays.max >= tripLengthDays.min, and budget.hardMax >= budget.target when both are present.",
     "5. location.originQuery is the city the traveller departs from. Set location.originIata to the 3-letter uppercase IATA code of the main international airport serving that city (e.g. Bucharest -> OTP, London -> LHR). Never pick a destination in the departure city itself. If there is no originQuery and no originIata, leave originIata unset.",
     `6. If period.mode is 'anytime', the traveller has no dates: keep mode 'anytime' and set period.startDate and period.endDate to a 30 to 60 day search window that starts at least ${ANYTIME_LEAD_DAYS} days after today, ends within the next 12 months, and falls in the best season for the candidate destinations and the requested activities. Keep tripLengthDays.`,

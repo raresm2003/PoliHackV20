@@ -1,8 +1,10 @@
 "use client";
 
-import { CloudSun, House, Sun, Ticket } from "lucide-react";
+import { CloudSun, House, Lock, LockOpen, Sun, Ticket } from "lucide-react";
 import { SlotCard, type SlotCardProps } from "@/components/slot-card";
+import { Button } from "@/components/ui/button";
 import { formatMoney } from "@/lib/workspace-ops";
+import { cn } from "@/lib/utils";
 import { activitiesCard as styles } from "@/styles/trip.styles";
 
 const WEATHER = {
@@ -11,15 +13,19 @@ const WEATHER = {
   both: { label: "Any weather", icon: CloudSun },
 } as const;
 
-/** The city's top activities for this traveller, best match first. */
-export function ActivitiesCard({ workspace, resyncing }: SlotCardProps) {
+/**
+ * The city's top activities for this traveller, best match first. Each one
+ * can be locked on its own: locked activities survive rerolls and go to checkout.
+ */
+export function ActivitiesCard({ workspace, resyncing, onToggleActivityLock }: SlotCardProps) {
   const { items } = workspace.slots.activities;
+  const lockedCount = items.filter((item) => item.locked).length;
 
   return (
     <SlotCard
       icon={Ticket}
       label="Activities"
-      title={`Top ${items.length} things to do`}
+      title={`Top ${items.length} things to do${lockedCount > 0 ? ` · ${lockedCount} locked` : ""}`}
       locked={false}
       resyncing={resyncing}
       feedback={null}
@@ -27,13 +33,15 @@ export function ActivitiesCard({ workspace, resyncing }: SlotCardProps) {
         <ol className={styles.list} aria-label="Activities, best match first">
           {items.map((activity, index) => {
             const weather = WEATHER[activity.weatherFriendly];
+            const locked = Boolean(activity.locked);
             return (
               <li
                 key={activity.id}
-                className={styles.item}
+                className={cn(styles.item, locked && styles.itemLocked)}
                 title={activity.description}
+                data-locked={locked || undefined}
               >
-                <span className={styles.rank} aria-hidden>
+                <span className={cn(styles.rank, locked && styles.rankLocked)} aria-hidden>
                   {index + 1}
                 </span>
                 <span className={styles.body}>
@@ -49,6 +57,19 @@ export function ActivitiesCard({ workspace, resyncing }: SlotCardProps) {
                     ? "Free"
                     : formatMoney(activity.estimatedPrice, activity.currency)}
                 </span>
+                {onToggleActivityLock && (
+                  <Button
+                    type="button"
+                    variant={locked ? "default" : "ghost"}
+                    size="icon-sm"
+                    className={styles.lockButton}
+                    onClick={() => onToggleActivityLock(activity.id)}
+                    aria-pressed={locked}
+                    aria-label={locked ? `Unlock ${activity.name}` : `Lock ${activity.name}`}
+                  >
+                    {locked ? <Lock /> : <LockOpen />}
+                  </Button>
+                )}
               </li>
             );
           })}

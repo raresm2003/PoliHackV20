@@ -1,14 +1,17 @@
 import type { RunAgentInput } from "@ag-ui/core";
 import {
   BudgetPrioritySchema,
+  GROUND_TRANSFER_THRESHOLD_KM,
   MAX_ACTIVITIES,
   SlotKeySchema,
   TripWorkspaceStateSchema,
   recalculateWorkspacePricing,
+  keepLockedActivities,
   roundCurrency,
   type ActivityOption,
   type FlightAlternative,
   type FlightOption,
+  type GroundTransfer,
   type SlotKey,
   type StayAlternative,
   type StayOption,
@@ -29,9 +32,44 @@ import {
 import { filterAndScoreCandidates } from "./feasibilityEngine.js";
 import {
   planIntentAndWindows,
+  type CandidateDestination,
   type TravelToolProvider,
 } from "./intentPlanner.js";
 import { fetchTripWeather } from "./weatherPolicy.js";
+
+/** Great-circle distance in km. */
+function haversineKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const rad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = rad(b.lat - a.lat);
+  const dLng = rad(b.lng - a.lng);
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(h));
+}
+
+/**
+ * Flags a long last leg when the destination's nearest airport is in another
+ * city (Alba Iulia -> Sibiu): the traveller needs a train, bus or car.
+ */
+export function groundTransferFor(destination: CandidateDestination): GroundTransfer | undefined {
+  const { airportLat, airportLng } = destination;
+  if (airportLat === undefined || airportLng === undefined) return undefined;
+  const distanceKm = Math.round(
+    haversineKm({ lat: destination.lat, lng: destination.lng }, { lat: airportLat, lng: airportLng })
+  );
+  if (distanceKm < GROUND_TRANSFER_THRESHOLD_KM) return undefined;
+  return {
+    airportIata: destination.iataCode,
+    airportCity: destination.airportCity ?? destination.iataCode,
+    destinationCity: destination.city,
+    distanceKm,
+  };
+}
+
+function groundTransferLine(transfer: GroundTransfer): string {
+  return `Heads up: ${transfer.destinationCity} has no airport of its own. You'll fly into ${transfer.airportCity} (${transfer.airportIata}), about ${transfer.distanceKm} km away, then need a train, bus or rental car for the last leg.`;
+}
 
 const ARCHETYPES: readonly TradeoffArchetype[] = [
   "value",
@@ -652,10 +690,12 @@ async function runFullPipeline(params: {
   });
   // Remember the resolved city: later rerolls/resyncs search by it, since the
   // user's location query may not be a city ("somewhere warm").
+  const groundTransfer = groundTransferFor(destination);
   const workspace = TripWorkspaceStateSchema.parse({
     ...curated,
     destinationCity: destination.city,
     ...(weatherSummary ? { weatherSummary } : {}),
+    ...(groundTransfer ? { groundTransfer } : {}),
   });
   sessions.set(workspace);
   emit.stepFinished("curation");
@@ -665,6 +705,7 @@ async function runFullPipeline(params: {
     `msg_${randomUUID().slice(0, 8)}`,
     [
       `Your trip is ready: ${formatDateRange(workspace.selectedDates.start, workspace.selectedDates.end)}, staying at ${workspace.slots.accommodation.selected.name}.`,
+      ...(groundTransfer ? [groundTransferLine(groundTransfer)] : []),
       totalLine(workspace),
       "Ask me for a different stay, flight or activities.",
     ].join("\n")
@@ -770,6 +811,7 @@ export async function handleAgentTurn(
                 neighborhood: a.neighborhood,
                 estimatedPrice: a.estimatedPrice,
                 weatherFriendly: a.weatherFriendly,
+                ...(a.locked ? { locked: true } : {}),
               })),
             },
           },
@@ -1072,7 +1114,10 @@ export async function handleAgentTurn(
       0,
       MAX_ACTIVITIES - fresh.length
     );
-    cloned.slots.activities = { items: [...fresh, ...topUp], locked: false };
+    cloned.slots.activities = {
+      items: keepLockedActivities(cloned.slots.activities.items, [...fresh, ...topUp]),
+      locked: false,
+    };
   }
   emit.stepFinished("feasibility_filtering");
 

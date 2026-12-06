@@ -2,6 +2,7 @@ import {
   ActivityOptionSchema,
   MAX_ACTIVITIES,
   isWithinForecastHorizon,
+  keepLockedActivities,
   type ActivityOption,
   type SlotKey,
   type TripWorkspaceState,
@@ -95,8 +96,10 @@ function rainyDayActivities(current: ActivityOption[]): ActivityOption[] {
   ].slice(0, MAX_ACTIVITIES);
 }
 
+/** Swaps in a new ranked list, keeping every activity the traveller locked. */
 function withActivities(ws: TripWorkspaceState, items: ActivityOption[]): TripWorkspaceState {
-  return { ...ws, slots: { ...ws.slots, activities: { ...ws.slots.activities, items } } };
+  const kept = keepLockedActivities(ws.slots.activities.items, items);
+  return { ...ws, slots: { ...ws.slots, activities: { ...ws.slots.activities, items: kept } } };
 }
 
 function describeActivities(before: TripWorkspaceState, after: TripWorkspaceState, prefix = "New activities"): string {
@@ -178,7 +181,7 @@ export function planMockRefinement(ws: TripWorkspaceState, message: string): Ref
 
   if (kind === "indoor") {
     if (ws.slots.activities.locked) return lockedReply("activities", true);
-    const items = rainyDayActivities(ws.slots.activities.items);
+    const items = keepLockedActivities(ws.slots.activities.items, rainyDayActivities(ws.slots.activities.items));
     const unchanged = items.map((a) => a.id).join() === ws.slots.activities.items.map((a) => a.id).join();
     if (unchanged) return { steps: SEARCH_STEP, next: null, reply: "Your list is already rain-proof, so I kept it." };
     const next = commitChanges(ws, withActivities(ws, items), ["activities"]);

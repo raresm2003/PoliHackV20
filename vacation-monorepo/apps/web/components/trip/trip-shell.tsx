@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { VacationIntent } from "@vacation/contracts";
 import { useTripWorkspace } from "@/hooks/use-trip-workspace";
 import { CopilotRail, useCopilotRail } from "@/components/copilot-rail";
@@ -9,7 +9,7 @@ import { TripCanvas } from "@/components/trip/trip-canvas";
 import { TripHistory } from "@/components/trip/trip-history";
 import { TripPaywall } from "@/components/trip/trip-paywall";
 import { FREE_TRIP_SEARCHES, useTripSearchSession } from "@/components/trip/trip-search-session";
-import { saveTrip } from "@/lib/trip-history";
+import { saveTrip, updateSavedTrip } from "@/lib/trip-history";
 
 /**
  * Intent Bar on top, Trip Canvas in the middle, Copilot Rail on the right
@@ -21,14 +21,27 @@ export function TripShell() {
   const session = useTripSearchSession();
   const [saveFailed, setSaveFailed] = useState(false);
   const [paywallOpen, setPaywallOpen] = useState(false);
+  // The history entry the canvas belongs to: its edits and copilot chat are
+  // saved back to it, so every search keeps its own conversation.
+  const [activeTrip, setActiveTrip] = useState<{ savedId: string; tripId: string } | null>(null);
   const remaining = FREE_TRIP_SEARCHES - session.consumed;
+  const { workspace, messages } = trip;
+
+  useEffect(() => {
+    if (activeTrip && workspace?.tripId === activeTrip.tripId) {
+      updateSavedTrip(activeTrip.savedId, workspace, messages);
+    }
+  }, [activeTrip, workspace, messages]);
 
   async function submitIntent(intent: VacationIntent) {
     const result = await session.attemptSearch(async () => {
       setSaveFailed(false);
+      setActiveTrip(null);
       const completed = await trip.submitIntent(intent);
       if (!completed) return false;
-      setSaveFailed(!saveTrip(intent, completed));
+      const savedId = saveTrip(intent, completed);
+      setSaveFailed(!savedId);
+      if (savedId) setActiveTrip({ savedId, tripId: completed.tripId });
       return true;
     });
     if (result === "payment-required") setPaywallOpen(true);
@@ -48,9 +61,12 @@ export function TripShell() {
         historyControl={
           <TripHistory
             busy={session.pending || trip.isSearching || trip.isRefining || trip.resyncingSlots.length > 0}
-            onOpenTrip={({ workspace, originalIntent }) => {
-              const opened = trip.openWorkspace(workspace, originalIntent);
-              if (opened) setSaveFailed(false);
+            onOpenTrip={(saved) => {
+              const opened = trip.openWorkspace(saved.workspace, saved.originalIntent, saved.messages);
+              if (opened) {
+                setSaveFailed(false);
+                setActiveTrip({ savedId: saved.id, tripId: saved.workspace.tripId });
+              }
               return opened;
             }}
           />
@@ -71,6 +87,7 @@ export function TripShell() {
           swapFeedback={trip.swapFeedback}
           onSwap={trip.swapSlot}
           onToggleLock={trip.toggleLock}
+          onToggleActivityLock={trip.toggleActivityLock}
         />
         <CopilotRail trip={trip} rail={rail} />
       </div>

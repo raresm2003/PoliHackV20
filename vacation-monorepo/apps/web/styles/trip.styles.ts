@@ -84,6 +84,9 @@ export const activitiesCard = {
   meta: "flex items-center gap-1.5 text-xs text-muted-foreground",
   metaIcon: "size-3.5 shrink-0",
   price: "shrink-0 text-sm font-medium tabular-nums text-foreground",
+  itemLocked: "-mx-2 rounded-md bg-secondary px-2",
+  rankLocked: "bg-gold-dark text-primary-foreground",
+  lockButton: "-my-1 shrink-0",
 } as const;
 
 export const tripCanvas = {
@@ -151,4 +154,12 @@ export const tripCanvas = {
   resyncNoticeDoneIcon: "size-4 shrink-0 text-primary",
   grid: "flex flex-col gap-4",
   verifiedText: "-mt-4 text-sm text-muted-foreground",
+  groundNotice:
+    "flex items-start gap-3 rounded-md border-l-2 border-gold bg-secondary px-4 py-3 text-sm leading-relaxed",
+  groundNoticeIcon: "mt-0.5 size-4 shrink-0 text-gold-dark",
+  checkoutBar:
+    "flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-card px-6 py-4",
+  checkoutText: "text-sm text-muted-foreground",
+  checkoutTextReady: "text-sm font-medium text-foreground",
+  checkoutButton: "h-10 rounded-full px-6 text-sm font-semibold",
 } as const;

@@ -39,6 +39,8 @@ export interface SlotCardProps {
   feedback: string | null;
   onSwap: (alternativeId: string) => void;
   onToggleLock: () => void;
+  /** Pins or unpins one activity (ActivitiesCard only). */
+  onToggleActivityLock?: (activityId: string) => void;
 }
 
 export function SlotCard({

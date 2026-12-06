@@ -127,6 +127,21 @@ export function withLockToggled(state: TripWorkspaceState, slot: SlotKey): TripW
   return withSlotLocked(state, slot, !state.slots[slot].locked);
 }
 
+/** Pins or unpins one activity in the ranked list. */
+export function withActivityLockToggled(state: TripWorkspaceState, activityId: string): TripWorkspaceState {
+  const { activities } = state.slots;
+  return {
+    ...state,
+    slots: {
+      ...state.slots,
+      activities: {
+        ...activities,
+        items: activities.items.map((item) => (item.id === activityId ? { ...item, locked: !item.locked } : item)),
+      },
+    },
+  };
+}
+
 export function instantSwapLabel(elapsedMs: number): string {
   return `Instant swap (${Math.round(elapsedMs)}ms · no LLM)`;
 }

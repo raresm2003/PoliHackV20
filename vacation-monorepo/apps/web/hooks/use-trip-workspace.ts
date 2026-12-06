@@ -24,6 +24,7 @@ import {
   reprice,
   resyncStayToFlight,
   swapSlotOption,
+  withActivityLockToggled,
   withLockToggled,
   withSlotLocked,
 } from "@/lib/workspace-ops";
@@ -68,10 +69,14 @@ export interface TripWorkspaceApi {
   swapFeedback: SwapFeedback | null;
   /** Conversation shown in the copilot rail. */
   messages: RailMessage[];
+  /** Starts a fresh search; the copilot conversation starts over with it. */
   submitIntent(nextIntent: VacationIntent): Promise<TripWorkspaceState | undefined>;
-  openWorkspace(workspace: TripWorkspaceState, originalIntent: VacationIntent): boolean;
+  /** Restores a saved trip together with its own copilot conversation. */
+  openWorkspace(workspace: TripWorkspaceState, originalIntent: VacationIntent, messages?: RailMessage[]): boolean;
   swapSlot(slot: SlotKey, alternativeId: string): Promise<void>;
   toggleLock(slot: SlotKey): void;
+  /** Pins or unpins one activity; pinned ones survive rerolls and go to checkout. */
+  toggleActivityLock(activityId: string): void;
   sendRefinement(message: string): Promise<void>;
 }
 
@@ -199,6 +204,7 @@ function useMockTripWorkspace(): TripWorkspaceApi {
       const run = ++generation.current;
       setIntent(nextIntent);
       setIsSearching(true);
+      setMessages([]);
       resyncing.current = false;
       setResyncNotice(null);
       setResyncingSlots([]);
@@ -218,7 +224,8 @@ function useMockTripWorkspace(): TripWorkspaceApi {
 
       // Price the fixture against the submitted budget so remainingBudget and
       // withinHardMax respond to what the user typed.
-      const completed = reprice({ ...MOCK_TRIP, intent: nextIntent });
+      // Each search gets its own trip id, so its conversation stays its own.
+      const completed = reprice({ ...MOCK_TRIP, tripId: `trip_${newId()}`, intent: nextIntent });
       commit(completed);
       setIsSearching(false);
       return completed;
@@ -226,11 +233,11 @@ function useMockTripWorkspace(): TripWorkspaceApi {
     [commit]
   );
 
-  const openWorkspace = useCallback((saved: TripWorkspaceState, originalIntent: VacationIntent) => {
+  const openWorkspace = useCallback((saved: TripWorkspaceState, originalIntent: VacationIntent, savedMessages?: RailMessage[]) => {
     if (isSearching || resyncing.current || refining.current) return false;
     commit(saved);
     setIntent(originalIntent);
-    setMessages([]);
+    setMessages(savedMessages ?? []);
     setStatusSteps([]);
     setResyncNotice(null);
     setSwapFeedback(null);
@@ -290,6 +297,14 @@ function useMockTripWorkspace(): TripWorkspaceApi {
     (slot: SlotKey) => {
       const current = workspaceRef.current;
       if (current) commit(withLockToggled(current, slot));
+    },
+    [commit]
+  );
+
+  const toggleActivityLock = useCallback(
+    (activityId: string) => {
+      const current = workspaceRef.current;
+      if (current) commit(withActivityLockToggled(current, activityId));
     },
     [commit]
   );
@@ -357,6 +372,7 @@ function useMockTripWorkspace(): TripWorkspaceApi {
     openWorkspace,
     swapSlot,
     toggleLock,
+    toggleActivityLock,
     sendRefinement,
   };
 }
@@ -437,6 +453,13 @@ function withLocksFrom(to: TripWorkspaceState, from: TripWorkspaceState): TripWo
   return (Object.keys(to.slots) as SlotKey[]).reduce(
     (state, slot) => withSlotLocked(state, slot, from.slots[slot].locked),
     to
+  );
+}
+
+/** Turns saved rail messages back into the agent's conversation. */
+function toAgentMessages(messages: RailMessage[]) {
+  return messages.map((message) =>
+    message.role === "activity" ? message.activity : { id: message.id, role: message.role, content: message.content }
   );
 }
 
@@ -542,8 +565,10 @@ function useLiveTripWorkspace(): TripWorkspaceApi {
       setStatusSteps(
         LIVE_PLAN_STEPS.map((id) => ({ id, label: liveStepLabel(id), status: "pending" as const }))
       );
-      // A new trip id keeps this search apart from the thread's earlier trip.
+      // A new trip id keeps this search apart from the thread's earlier trip,
+      // and its conversation starts empty.
       const tripId = `trip_${newId()}`;
+      agent.setMessages([]);
       agent.setState({ tripId, formIntent: nextIntent });
       let completed: TripWorkspaceState | undefined;
       const { unsubscribe } = agent.subscribe({
@@ -569,11 +594,11 @@ function useLiveTripWorkspace(): TripWorkspaceApi {
     [agent, canSubmitIntent, runAgent]
   );
 
-  const openWorkspace = useCallback((saved: TripWorkspaceState, originalIntent: VacationIntent) => {
+  const openWorkspace = useCallback((saved: TripWorkspaceState, originalIntent: VacationIntent, savedMessages?: RailMessage[]) => {
     if (agent.isRunning || resyncingSlots.length > 0) return false;
     if (isReady) setStartupWorkspace(null);
     setSharedWorkspace(saved);
-    agent.setMessages([]);
+    agent.setMessages(toAgentMessages(savedMessages ?? []));
     setIntent(originalIntent);
     setStatusSteps([]);
     setNotice(null);
@@ -637,6 +662,14 @@ function useLiveTripWorkspace(): TripWorkspaceApi {
     [setSharedWorkspace]
   );
 
+  const toggleActivityLock = useCallback(
+    (activityId: string) => {
+      const current = workspaceRef.current;
+      if (current) setSharedWorkspace(withActivityLockToggled(current, activityId));
+    },
+    [setSharedWorkspace]
+  );
+
   const sendRefinement = useCallback(
     async (message: string) => {
       const text = message.trim();
@@ -664,6 +697,7 @@ function useLiveTripWorkspace(): TripWorkspaceApi {
     openWorkspace,
     swapSlot,
     toggleLock,
+    toggleActivityLock,
     sendRefinement,
   };
 }
