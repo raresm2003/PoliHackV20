@@ -23,10 +23,6 @@ const handler = liveUrl
       runtime: new CopilotRuntime({
         agents: { [AGENT_ID]: new HttpAgent({ url: liveUrl }) },
         runner: new InMemoryAgentRunner(),
-        // Lets the agent stream A2UI surfaces (ACTIVITY_SNAPSHOT,
-        // activityType "a2ui-surface"); the client then registers the
-        // built-in renderer that the copilot rail uses inside assistant turns.
-        a2ui: {},
       }),
       basePath: COPILOTKIT_RUNTIME_PATH,
     })

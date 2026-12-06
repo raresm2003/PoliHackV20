@@ -42,7 +42,7 @@ export interface StatusStep {
 
 /**
  * One entry in the copilot rail. Activity entries (live mode only) carry
- * agent-rendered UI such as A2UI surfaces and belong to the assistant turn
+ * agent-rendered UI and belong to the assistant turn
  * they follow.
  */
 export type RailMessage =
@@ -503,7 +503,7 @@ function useLiveTripWorkspace(): TripWorkspaceApi {
     return unsubscribe;
   }, [agent]);
 
-  // Text turns plus activity messages (A2UI surfaces and other agent UI).
+  // Text turns plus activity messages (agent-rendered UI).
   // Tool-call-only assistant messages and tool results have no text to show.
   const messages = useMemo<RailMessage[]>(
     () =>

@@ -89,7 +89,7 @@ function groupTurns(messages: RailMessage[]): Turn[] {
 }
 
 /**
- * Renders an activity message (an A2UI surface, for example) with the
+ * Renders an activity message (agent-rendered UI) with the
  * renderers registered on the CopilotKit provider. Activity messages only
  * exist in live mode, where the provider is mounted.
  */
