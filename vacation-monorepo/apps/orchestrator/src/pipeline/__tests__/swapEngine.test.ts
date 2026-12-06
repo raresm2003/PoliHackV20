@@ -499,6 +499,8 @@ describe("HTTP routes /api/swap, /api/lock, /api/resync", () => {
   it("handles POST /api/swap, POST /api/lock, and POST /api/resync backed by session store", async () => {
     const sessions = createSessionStore();
     const initial = createSampleWorkspace();
+    initial.destinationCity = "Lisbon";
+    initial.intent.location.queries = ["somewhere sunny"];
     sessions.set(initial);
 
     const tools: ResyncToolProvider = {
@@ -583,6 +585,8 @@ describe("HTTP routes /api/swap, /api/lock, /api/resync", () => {
     expect(resyncData.workspace.slots.accommodation.selected.id).toBe(
       "stay_resynced"
     );
+    expect(tools.searchStays).toHaveBeenCalledWith(expect.objectContaining({ destination: "Lisbon" }));
+    expect(resyncData.workspace.destinationCity).toBe("Lisbon");
     expect(resyncData.workspace.pricing.grandTotal).toBe(1170); // 360 + 600 + 210
 
     // 4. 404 on unknown tripId

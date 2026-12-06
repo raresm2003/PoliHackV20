@@ -637,18 +637,24 @@ const CHIP_ICONS: Record<ChipGroup, LucideIcon> = {
 export function IntentBar({
   intent,
   isSearching,
+  searchDisabled = false,
   onSubmit,
   copilotOpen,
   copilotBusy,
   onToggleCopilot,
+  historyControl,
+  searchAllowance,
 }: {
   intent: VacationIntent;
   isSearching: boolean;
+  searchDisabled?: boolean;
   onSubmit: (intent: VacationIntent) => void;
   copilotOpen: boolean;
   /** Shows activity on the toggle while the copilot works out of view. */
   copilotBusy: boolean;
   onToggleCopilot: () => void;
+  historyControl?: ReactNode;
+  searchAllowance?: string;
 }) {
   const [draft, setDraft] = useState(() => draftFromIntent(intent));
 
@@ -668,7 +674,7 @@ export function IntentBar({
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (built.ok && !isSearching) onSubmit(built.intent);
+    if (built.ok && !isSearching && !searchDisabled) onSubmit(built.intent);
   }
 
   function runPreset(preset: (typeof DEMO_PRESETS)[number]) {
@@ -730,7 +736,7 @@ export function IntentBar({
             <ActivityFields draft={draft} update={update} />
           </Segment>
 
-          <Button type="submit" size="lg" disabled={isSearching || !built.ok} className={styles.submitButton}>
+          <Button type="submit" size="lg" disabled={isSearching || searchDisabled || !built.ok} className={styles.submitButton}>
             {isSearching ? <LoaderCircle className="animate-spin" /> : <Search />}
             {isSearching ? "Searching…" : "Find Best Trip"}
           </Button>
@@ -738,6 +744,7 @@ export function IntentBar({
 
         <div className={styles.controlsRow}>
           <ModeBadge />
+          {historyControl}
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
@@ -788,6 +795,9 @@ export function IntentBar({
           })}
         </ul>
 
+        {searchAllowance && (
+          <span role="status" className="shrink-0 text-xs font-medium text-muted-foreground">{searchAllowance}</span>
+        )}
         <div className={styles.presetsRow}>
           <span className={styles.presetsLabel}>Try:</span>
           {DEMO_PRESETS.map((preset) => (
@@ -796,7 +806,7 @@ export function IntentBar({
               type="button"
               variant="outline"
               size="xs"
-              disabled={isSearching}
+              disabled={isSearching || searchDisabled}
               onClick={() => runPreset(preset)}
             >
               <Sparkles />

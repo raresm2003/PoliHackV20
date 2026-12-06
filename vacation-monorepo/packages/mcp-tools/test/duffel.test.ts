@@ -79,6 +79,27 @@ afterEach(() => {
 });
 
 describe("searchFlights", () => {
+  it("logs Duffel validation codes and known fields without exposing the response body", async () => {
+    const { requests, cacheWrites } = mockFetch(() => Response.json({
+      errors: [
+        { code: "invalid_date", source: { pointer: "/slices/0/departure_date" }, message: "private details" },
+        { code: "validation_required", source: { pointer: "/unexpected/private-value" } },
+      ],
+      meta: { request_id: "private-value" },
+    }, { status: 422 }));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await expect(searchFlights({ ...route, ...dates })).rejects.toThrow("Upstream request failed with HTTP 422.");
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        "[Duffel] HTTP 422 invalid_date field=/slices/0/departure_date, validation_required",
+      );
+      expect(requests).toHaveBeenCalledTimes(1);
+      expect(cacheWrites).toEqual([]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("posts a round trip and normalizes both legs against the flight contract", async () => {
     const raw = offer("off_connected", { returnDuration: "P1DT3H15M" });
     raw.slices[0]!.segments.push({ departing_at: "2027-03-26T13:00:00", arriving_at: "2027-03-26T15:00:00" });

@@ -88,6 +88,8 @@ export const WorkspaceDataSourceSchema = z.enum(["live", "sandbox", "mock"]);
 
 export const TripWorkspaceStateSchema = z.object({
   tripId: z.string().min(1),
+  // Trips saved before city and airport were tracked separately omit this.
+  destinationCity: z.string().trim().min(1).optional(),
   intent: VacationIntentSchema,
   selectedDates: SelectedDatesSchema,
   windowRationale: z.string().min(1),

@@ -101,17 +101,21 @@ describe("createMcpTravelTools", () => {
     expect(calls[1]?.arguments).not.toHaveProperty("preferences");
   });
 
-  it("reuses the first city seen for an IATA code instead of later free-text queries", async () => {
+  it("passes the city from each request to the hotel and activity tools", async () => {
     const { calls, connect } = fakeServer({
       search_stays: () => ({ data: [validStay], cached: false, latencyMs: 1 }),
       search_activities: () => ({ data: [], cached: false, latencyMs: 1 }),
     });
     const tools = createMcpTravelTools({ connect });
     const base = { checkIn: "2027-05-10", checkOut: "2027-05-13", adults: 2, currency: "EUR" };
-    await tools.searchStays!({ ...base, destination: "Athens", destinationIata: "ATH" });
-    await tools.searchStays!({ ...base, destination: "sunny coastal city", destinationIata: "ath" });
-    await tools.searchActivities!({ destination: "sunny coastal city", destinationIata: "ATH", lat: 0, lng: 0 });
-    expect(calls.map((c) => c.arguments.cityName)).toEqual(["Athens", "Athens", "Athens"]);
+    await Promise.all(["Sibiu", "Alba Iulia"].map(async (destination) => {
+      await tools.searchStays!({ ...base, destination });
+      await tools.searchActivities!({ destination, lat: 0, lng: 0 });
+    }));
+    for (const name of ["search_stays", "search_activities"]) {
+      expect(calls.filter((call) => call.name === name).map((call) => call.arguments.cityName))
+        .toEqual(["Sibiu", "Alba Iulia"]);
+    }
     expect(connect).toHaveBeenCalledTimes(1);
   });
 });
