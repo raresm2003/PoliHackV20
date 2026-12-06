@@ -147,6 +147,7 @@ describe("planIntentAndWindows", () => {
     expect(result.slices.length).toBeLessThanOrEqual(3);
 
     for (const slice of result.slices) {
+      expect(slice.destination.city).toBe("Lisbon");
       expect(slice.startDate >= windowStart).toBe(true);
       expect(slice.endDate <= windowEnd).toBe(true);
       const length = diffUtcDays(slice.startDate, slice.endDate);

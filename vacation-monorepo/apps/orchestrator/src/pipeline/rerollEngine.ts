@@ -571,7 +571,6 @@ async function runFullPipeline(params: {
           }),
           tools.searchStays!({
             destination: slice.destination.city,
-            destinationIata: slice.destination.iataCode,
             checkIn: slice.startDate,
             checkOut: slice.endDate,
             adults: plan.intent.party.adults,
@@ -585,7 +584,6 @@ async function runFullPipeline(params: {
     ),
     tools.searchActivities!({
       destination: primarySlice.destination.city,
-      destinationIata: primarySlice.destination.iataCode,
       lat: primarySlice.destination.lat,
       lng: primarySlice.destination.lng,
       tags: plan.intent.activities?.tags,
@@ -652,8 +650,11 @@ async function runFullPipeline(params: {
     startDate: curated.selectedDates.start,
     endDate: curated.selectedDates.end,
   });
+  // Remember the resolved city: later rerolls/resyncs search by it, since the
+  // user's location query may not be a city ("somewhere warm").
   const workspace = TripWorkspaceStateSchema.parse({
     ...curated,
+    destinationCity: destination.city,
     ...(weatherSummary ? { weatherSummary } : {}),
   });
   sessions.set(workspace);
@@ -904,6 +905,7 @@ export async function handleAgentTurn(
   const searchActivities = unlockedSlots.includes("activities");
 
   const destination =
+    cloned.destinationCity ??
     cloned.intent.location.queries?.[0] ??
     cloned.slots.flight.selected.destinationIata;
   const originIata = cloned.slots.flight.selected.originIata;
@@ -938,7 +940,6 @@ export async function handleAgentTurn(
           }
           return tools.searchStays({
             destination,
-            destinationIata,
             checkIn: cloned.selectedDates.start,
             checkOut: cloned.selectedDates.end,
             adults: cloned.intent.party.adults,
@@ -959,7 +960,6 @@ export async function handleAgentTurn(
           }
           return tools.searchActivities({
             destination,
-            destinationIata,
             lat: coords.lat,
             lng: coords.lng,
             tags: cloned.intent.activities?.tags,

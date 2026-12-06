@@ -381,7 +381,7 @@ function rankPricedStays<T extends { stay: StayOption; quality: number }>(option
 }
 
 const searchStaysCached = withRedisCache<SearchStaysParams & HotelLocation & { center?: { lat: number; lng: number } }, StayOption[]>({
-  namespace: `liteapi:stays:v4:${stayProvider()}`,
+  namespace: `liteapi:stays:v5:${stayProvider()}`,
   ttlSeconds: 900,
   keyBuilder: (params) => JSON.stringify([
     params.cityName.trim(),
@@ -393,7 +393,8 @@ const searchStaysCached = withRedisCache<SearchStaysParams & HotelLocation & { c
     (params.currency ?? "EUR").trim().toUpperCase(),
     params.maxBudgetTotal ?? null,
     params.maxResults ?? 15,
-    [...new Set(params.preferences ?? [])].sort(),
+    // matchedPreferences preserves the requested order in the returned stays.
+    [...new Set(params.preferences ?? [])],
     params.priority ?? "balanced",
   ]),
   fn: async (params) => {

@@ -33,6 +33,12 @@ for (const file of [".env", "apps/orchestrator/.env"]) {
 }
 const env = { ...fileEnv, ...process.env };
 
+// Reuse the CLI that ran this script. Windows package-manager shims are .cmd files.
+const pnpmPath = process.env.npm_config_user_agent?.startsWith("pnpm/") ? process.env.npm_execpath : undefined;
+const pnpmIsScript = pnpmPath && /\.[cm]?js$/i.test(pnpmPath);
+const pnpm = pnpmIsScript ? process.execPath : (pnpmPath || "pnpm");
+const pnpmArgs = pnpmIsScript ? [pnpmPath] : [];
+
 /** Set and not the .env.example placeholder. */
 const has = (...keys) => keys.some((k) => env[k]?.trim() && !env[k].includes("your_"));
 const hasLlm = has("GEMINI_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY", "GROQ_API_KEY");
@@ -64,22 +70,23 @@ env.NEXT_PUBLIC_ORCHESTRATOR_URL = `http://localhost:${orchestratorPort}`;
 // --- build what the dev servers import from dist/ --------------------------
 const toBuild = mode === "live" ? ["@vacation/contracts", "@vacation/mcp-tools"] : ["@vacation/contracts"];
 console.log(`[dev] building ${toBuild.join(", ")}...`);
-const build = spawnSync("pnpm", [...toBuild.flatMap((p) => ["--filter", p]), "build"], {
+const build = spawnSync(pnpm, [...pnpmArgs, ...toBuild.flatMap((p) => ["--filter", p]), "build"], {
   cwd: root,
   env,
   stdio: "inherit",
 });
+if (build.error) console.error(`[dev] could not start pnpm: ${build.error.message}`);
 if (build.status !== 0) process.exit(build.status ?? 1);
 
 // --- processes -------------------------------------------------------------
 const procs = [];
 if (mode === "live") {
-  procs.push({ name: "tools", color: 35, cmd: "pnpm", args: ["--filter", "@vacation/mcp-tools", "start"] });
+  procs.push({ name: "tools", color: 35, args: ["--filter", "@vacation/mcp-tools", "start"] });
 }
 if (mode !== "mock") {
-  procs.push({ name: "orch ", color: 36, cmd: "pnpm", args: ["--filter", "orchestrator", "dev"] });
+  procs.push({ name: "orch ", color: 36, args: ["--filter", "orchestrator", "dev"] });
 }
-procs.push({ name: "web  ", color: 32, cmd: "pnpm", args: ["--filter", "@vacation/web", "exec", "next", "dev", "-p", webPort] });
+procs.push({ name: "web  ", color: 32, args: ["--filter", "@vacation/web", "exec", "next", "dev", "-p", webPort] });
 
 const children = [];
 let shuttingDown = false;
@@ -109,10 +116,19 @@ function shutdown(code = 0) {
   setTimeout(() => process.exit(code), 500);
 }
 
-for (const { name, color, cmd, args } of procs) {
-  const child = spawn(cmd, args, { cwd: root, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+for (const { name, color, args } of procs) {
+  const child = spawn(pnpm, [...pnpmArgs, ...args], {
+    cwd: root,
+    env,
+    detached: process.platform !== "win32",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
   prefixLines(name, color, child.stdout, process.stdout);
   prefixLines(name, color, child.stderr, process.stderr);
+  child.on("error", (error) => {
+    console.error(`[dev] could not start ${name.trim()}: ${error.message}`);
+    shutdown(1);
+  });
   child.on("exit", (code) => {
     if (!shuttingDown) {
       console.error(`\x1b[31m[dev] ${name.trim()} exited (code ${code}); stopping everything.\x1b[0m`);

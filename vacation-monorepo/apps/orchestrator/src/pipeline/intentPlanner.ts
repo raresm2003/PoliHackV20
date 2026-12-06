@@ -76,7 +76,6 @@ export interface TravelToolProvider {
 
   searchStays?(params: {
     destination: string;
-    destinationIata?: string;
     checkIn: string;
     checkOut: string;
     adults: number;
@@ -88,7 +87,6 @@ export interface TravelToolProvider {
 
   searchActivities?(params: {
     destination: string;
-    destinationIata?: string;
     lat: number;
     lng: number;
     tags?: string[];
@@ -764,7 +762,13 @@ export async function planIntentAndWindows(
       return a.destination.iataCode.localeCompare(b.destination.iataCode);
     });
 
-  const topSlices = selectTopDiverseSlices(scoredSlices, 3);
+  // The itinerary has one city. Compare destinations during ranking, then
+  // choose date alternatives for the winner so the result pools stay aligned.
+  const bestDestination = scoredSlices[0]!.destination;
+  const topSlices = selectTopDiverseSlices(
+    scoredSlices.filter((slice) => slice.destination === bestDestination),
+    3
+  );
   const bestSlice = topSlices[0]!;
 
   const windowRationale = buildWindowRationale({

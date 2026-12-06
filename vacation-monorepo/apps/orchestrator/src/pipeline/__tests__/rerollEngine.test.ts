@@ -19,6 +19,7 @@ vi.mock("../../llm/client.js", () => ({
 import type { AgUiEmitter } from "../../agui/emitter.js";
 import { createOrchestratorApp } from "../../index.js";
 import { createSessionStore } from "../../store/sessions.js";
+import { createMcpTravelTools } from "../../tools/mcpTools.js";
 import type { TravelToolProvider } from "../intentPlanner.js";
 import { handleAgentTurn } from "../rerollEngine.js";
 
@@ -271,6 +272,8 @@ describe("rerollEngine handleAgentTurn", () => {
 
   it("keeps locked flight unchanged with 0 searchFlights calls and updates accommodation with 3 fresh alternatives", async () => {
     const initialWorkspace = createLockedFlightWorkspace();
+    initialWorkspace.destinationCity = "Lisbon";
+    initialWorkspace.intent.location.queries = ["sunny coastal city"];
     const sessions = createSessionStore();
     sessions.set(initialWorkspace);
 
@@ -342,6 +345,7 @@ describe("rerollEngine handleAgentTurn", () => {
     expect(tools.searchStays).toHaveBeenCalledTimes(1);
     expect(tools.searchStays).toHaveBeenCalledWith(
       expect.objectContaining({
+        destination: "Lisbon",
         checkIn: "2027-05-11",
         checkOut: "2027-05-15",
         notes: "quieter stays with a kitchen",
@@ -350,6 +354,7 @@ describe("rerollEngine handleAgentTurn", () => {
 
     expect(snapshots).toHaveLength(1);
     const updated = snapshots[0]!;
+    expect(updated.destinationCity).toBe("Lisbon");
 
     // Locked flight is completely unchanged
     expect(updated.slots.flight).toEqual(initialWorkspace.slots.flight);
@@ -526,6 +531,77 @@ describe("rerollEngine handleAgentTurn", () => {
     expect(snapshots[0]!.slots.accommodation.selected.id).toBe(current.id);
     expect(messages[0]).toContain("couldn't find another stay");
     expect(messages[0]).toContain(current.name);
+  });
+
+  it.each([
+    ["Sibiu", "Alba Iulia"],
+    ["Alba Iulia", "Sibiu"],
+  ])("keeps trips to %s and %s separate when both fly to SBZ", async (first, second) => {
+    const sample = createLockedFlightWorkspace();
+    const flight = { ...sample.slots.flight.selected, destinationIata: "SBZ" };
+    const activity = sample.slots.activities.items[0]!;
+    const tools = createMcpTravelTools({
+      connect: async () => ({
+        close: async () => {},
+        callTool: (async ({ name, arguments: args }: { name: string; arguments: Record<string, unknown> }) => {
+          const city = args.cityName;
+          const data = name === "search_flights"
+            ? [flight]
+            : name === "search_stays"
+              ? [{ ...sample.slots.accommodation.selected, name: `${city} Hotel` }]
+              : [
+                  { ...activity, name: `${city} Walk` },
+                  { ...activity, id: "museum", name: `${city} Museum`, category: "museum" },
+                ];
+          return { content: [{ type: "text", text: JSON.stringify({ data }) }] };
+        }) as never,
+      }),
+    });
+    const sessions = createSessionStore();
+
+    for (const city of [first, second, first]) {
+      const { emit, snapshots } = createMockEmitter();
+      const intent = {
+        ...sample.intent,
+        location: { mode: "exact", queries: [city], originIata: "OTP" },
+        period: { mode: "exact", startDate: flight.departureDate, endDate: flight.returnDate },
+      };
+      mockGenerateStructured
+        .mockResolvedValueOnce({
+          intent,
+          candidateDestinations: [{ city, country: "Romania", iataCode: "SBZ", lat: 46, lng: 24 }],
+        })
+        .mockResolvedValueOnce({
+          primaryFlightId: flight.id,
+          flightAlternatives: [],
+          primaryStayId: sample.slots.accommodation.selected.id,
+          stayAlternatives: [],
+          windowRationale: `An itinerary for ${city}.`,
+        });
+      const tripId = `trip_${city}`;
+      await handleAgentTurn({
+        input: {
+          threadId: tripId,
+          runId: `run_${city}`,
+          state: { tripId, formIntent: intent },
+          messages: [],
+          tools: [],
+          context: [],
+          forwardedProps: { command: { type: "plan" } },
+        },
+        tools,
+        emit,
+        sessions,
+      });
+      expect(snapshots[0]?.destinationCity).toBe(city);
+      expect(snapshots[0]?.slots.flight.selected.destinationIata).toBe("SBZ");
+      expect(snapshots[0]?.slots.accommodation.selected.name).toBe(`${city} Hotel`);
+      expect(snapshots[0]?.slots.activities.items.map((a) => a.name)).toEqual([
+        `${city} Walk`,
+        `${city} Museum`,
+      ]);
+      expect(sessions.get(tripId)?.destinationCity).toBe(city);
+    }
   });
 
   it("explains when all requested slots are locked without calling travel APIs", async () => {

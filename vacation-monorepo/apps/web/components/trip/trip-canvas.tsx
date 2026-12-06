@@ -179,7 +179,7 @@ export function TripCanvas({
         <header aria-label="Trip summary" className={styles.header}>
           <div className={styles.headerLeft}>
             <h1 className={styles.heading}>
-              {slots.flight.selected.destinationIata} · {formatDateRange(selectedDates.start, selectedDates.end)}
+              {workspace.destinationCity ?? slots.flight.selected.destinationIata} · {formatDateRange(selectedDates.start, selectedDates.end)}
               <span className={styles.headingNights}>{nights} nights</span>
             </h1>
             <p className={styles.rationale}>{workspace.windowRationale}</p>

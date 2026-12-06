@@ -1,4 +1,25 @@
 import { setTimeout as delay } from "node:timers/promises";
+import { z } from "zod";
+
+const DuffelValidationResponse = z.object({
+  errors: z.array(z.object({
+    code: z.string(),
+    source: z.object({ pointer: z.string().optional() }).optional(),
+  })),
+});
+
+async function logDuffelValidation(response: Response): Promise<void> {
+  const parsed = DuffelValidationResponse.safeParse(await response.json().catch(() => undefined));
+  if (!parsed.success) return;
+
+  const errors = parsed.data.errors.slice(0, 3).flatMap(({ code, source }) => {
+    if (code.length > 64 || !/^[a-z]+(?:_[a-z]+)+$/.test(code)) return [];
+    const pointer = source?.pointer;
+    const safePointer = pointer && /^\/(?:data\/)?(?:slices(?:\/\d{1,2}(?:\/(?:origin|destination|departure_date))?)?|passengers(?:\/\d{1,2}(?:\/(?:age|type))?)?|cabin_class)$/.test(pointer);
+    return [safePointer ? `${code} field=${pointer}` : code];
+  });
+  if (errors.length > 0) console.warn(`[Duffel] HTTP 422 ${errors.join(", ")}`);
+}
 
 export class UpstreamApiError extends Error {
   constructor(
@@ -38,7 +59,11 @@ export async function fetchJsonWithTimeout<T>(
       const response = await fetch(url, { ...requestInit, signal: controller.signal });
       status = response.status;
       if (response.ok) return (await response.json()) as T;
-      void response.body?.cancel().catch(() => {});
+      if (provider === "api.duffel.com" && status === 422) {
+        await logDuffelValidation(response);
+      } else {
+        void response.body?.cancel().catch(() => {});
+      }
     } catch {
       // URLs, headers, response bodies, and underlying errors can contain credentials.
       if (callerSignal?.aborted) {

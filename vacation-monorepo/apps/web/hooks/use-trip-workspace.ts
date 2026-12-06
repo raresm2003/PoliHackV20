@@ -56,6 +56,7 @@ export interface SwapFeedback {
 export interface TripWorkspaceApi {
   workspace: TripWorkspaceState | null;
   intent: VacationIntent;
+  canSubmitIntent: boolean;
   isSearching: boolean;
   /** The copilot is working on a refinement message. */
   isRefining: boolean;
@@ -67,7 +68,8 @@ export interface TripWorkspaceApi {
   swapFeedback: SwapFeedback | null;
   /** Conversation shown in the copilot rail. */
   messages: RailMessage[];
-  submitIntent(nextIntent: VacationIntent): Promise<void>;
+  submitIntent(nextIntent: VacationIntent): Promise<TripWorkspaceState | undefined>;
+  openWorkspace(workspace: TripWorkspaceState, originalIntent: VacationIntent): boolean;
   swapSlot(slot: SlotKey, alternativeId: string): Promise<void>;
   toggleLock(slot: SlotKey): void;
   sendRefinement(message: string): Promise<void>;
@@ -216,11 +218,24 @@ function useMockTripWorkspace(): TripWorkspaceApi {
 
       // Price the fixture against the submitted budget so remainingBudget and
       // withinHardMax respond to what the user typed.
-      commit(reprice({ ...MOCK_TRIP, intent: nextIntent }));
+      const completed = reprice({ ...MOCK_TRIP, intent: nextIntent });
+      commit(completed);
       setIsSearching(false);
+      return completed;
     },
     [commit]
   );
+
+  const openWorkspace = useCallback((saved: TripWorkspaceState, originalIntent: VacationIntent) => {
+    if (isSearching || resyncing.current || refining.current) return false;
+    commit(saved);
+    setIntent(originalIntent);
+    setMessages([]);
+    setStatusSteps([]);
+    setResyncNotice(null);
+    setSwapFeedback(null);
+    return true;
+  }, [commit, isSearching]);
 
   const swapSlot = useCallback(
     async (slot: SlotKey, alternativeId: string) => {
@@ -330,6 +345,7 @@ function useMockTripWorkspace(): TripWorkspaceApi {
   return {
     workspace,
     intent,
+    canSubmitIntent: true,
     isSearching,
     isRefining,
     statusSteps,
@@ -338,6 +354,7 @@ function useMockTripWorkspace(): TripWorkspaceApi {
     swapFeedback,
     messages,
     submitIntent,
+    openWorkspace,
     swapSlot,
     toggleLock,
     sendRefinement,
@@ -424,18 +441,20 @@ function withLocksFrom(to: TripWorkspaceState, from: TripWorkspaceState): TripWo
 }
 
 function useLiveTripWorkspace(): TripWorkspaceApi {
-  const { agent } = useAgent({ agentId: AGENT_ID });
+  const { agent, isReady } = useAgent({ agentId: AGENT_ID });
   const { copilotkit } = useCopilotKit();
   const [intent, setIntent] = useState<VacationIntent>(DEFAULT_INTENT);
   const [statusSteps, setStatusSteps] = useState<StatusStep[]>([]);
   const [resyncingSlots, setResyncingSlots] = useState<SlotKey[]>([]);
   const [swapFeedback, setSwapFeedback] = useState<SwapFeedback | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [startupWorkspace, setStartupWorkspace] = useState<TripWorkspaceState | null>(null);
+  const canSubmitIntent = isReady && resyncingSlots.length === 0;
 
   const workspace = useMemo(() => {
     const parsed = TripWorkspaceStateSchema.safeParse(agent.state);
-    return parsed.success ? relabelAlternatives(recalculateWorkspacePricing(parsed.data)) : null;
-  }, [agent.state]);
+    return parsed.success ? relabelAlternatives(recalculateWorkspacePricing(parsed.data)) : startupWorkspace;
+  }, [agent.state, startupWorkspace]);
 
   // Latest workspace for async callbacks that outlive the render they began in.
   const workspaceRef = useRef(workspace);
@@ -484,8 +503,10 @@ function useLiveTripWorkspace(): TripWorkspaceApi {
       setRunKind(kind);
       try {
         await copilotkit.runAgent({ agent, forwardedProps: { command: { type: kind } } });
+        return true;
       } catch (error) {
         setNotice(`The trip agent hit an error: ${errorMessage(error)}`);
+        return false;
       } finally {
         setRunKind((current) => (current === kind ? null : current));
       }
@@ -495,16 +516,26 @@ function useLiveTripWorkspace(): TripWorkspaceApi {
 
   const setSharedWorkspace = useCallback(
     (next: TripWorkspaceState) => {
+      if (!isReady) setStartupWorkspace(next);
       workspaceRef.current = next;
       agent.setState(next);
     },
-    [agent]
+    [agent, isReady]
   );
+
+  useEffect(() => {
+    // History can be opened before the runtime replaces its temporary agent.
+    if (isReady && startupWorkspace && !agent.state?.tripId) {
+      workspaceRef.current = startupWorkspace;
+      agent.setState(startupWorkspace);
+    }
+  }, [agent, isReady, startupWorkspace]);
 
   const submitIntent = useCallback(
     async (nextIntent: VacationIntent) => {
-      if (agent.isRunning) return;
+      if (agent.isRunning || !canSubmitIntent) return;
       setIntent(nextIntent);
+      setStartupWorkspace(null);
       setNotice(null);
       setSwapFeedback(null);
       setResyncingSlots([]);
@@ -512,11 +543,43 @@ function useLiveTripWorkspace(): TripWorkspaceApi {
         LIVE_PLAN_STEPS.map((id) => ({ id, label: liveStepLabel(id), status: "pending" as const }))
       );
       // A new trip id keeps this search apart from the thread's earlier trip.
-      agent.setState({ tripId: `trip_${newId()}`, formIntent: nextIntent });
-      await runAgent("plan");
+      const tripId = `trip_${newId()}`;
+      agent.setState({ tripId, formIntent: nextIntent });
+      let completed: TripWorkspaceState | undefined;
+      const { unsubscribe } = agent.subscribe({
+        onRunFinishedEvent: (result) => {
+          if (result.input.state?.tripId !== tripId || result.event.runId !== result.input.runId) return;
+          completed = undefined;
+          if (result.outcome !== "success" || result.pendingToolCallIds.length > 0) return;
+          const parsed = TripWorkspaceStateSchema.safeParse(result.state);
+          if (parsed.success && parsed.data.tripId === tripId) {
+            completed = relabelAlternatives(recalculateWorkspacePricing(parsed.data));
+          }
+        },
+        onRunErrorEvent: ({ input }) => {
+          if (input.state?.tripId === tripId) completed = undefined;
+        },
+      });
+      try {
+        if (await runAgent("plan")) return completed;
+      } finally {
+        unsubscribe();
+      }
     },
-    [agent, runAgent]
+    [agent, canSubmitIntent, runAgent]
   );
+
+  const openWorkspace = useCallback((saved: TripWorkspaceState, originalIntent: VacationIntent) => {
+    if (agent.isRunning || resyncingSlots.length > 0) return false;
+    if (isReady) setStartupWorkspace(null);
+    setSharedWorkspace(saved);
+    agent.setMessages([]);
+    setIntent(originalIntent);
+    setStatusSteps([]);
+    setNotice(null);
+    setSwapFeedback(null);
+    return true;
+  }, [agent, isReady, resyncingSlots.length, setSharedWorkspace]);
 
   const swapSlot = useCallback(
     async (slot: SlotKey, alternativeId: string) => {
@@ -589,6 +652,7 @@ function useLiveTripWorkspace(): TripWorkspaceApi {
   return {
     workspace,
     intent,
+    canSubmitIntent,
     isSearching: agent.isRunning && runKind === "plan",
     isRefining: agent.isRunning && runKind === "refine",
     statusSteps,
@@ -597,6 +661,7 @@ function useLiveTripWorkspace(): TripWorkspaceApi {
     swapFeedback,
     messages,
     submitIntent,
+    openWorkspace,
     swapSlot,
     toggleLock,
     sendRefinement,

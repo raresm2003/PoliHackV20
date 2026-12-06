@@ -117,20 +117,6 @@ export function createMcpTravelTools(
     return schema.parse(payload);
   }
 
-  // Reroll and resync only know the user's free-text location query, which in
-  // flexible/open mode is not a city ("somewhere warm"). The first full search
-  // always passes the resolved city alongside its IATA code, and sessions live
-  // in this same process, so remember that pairing and prefer it later.
-  const cityByIata = new Map<string, string>();
-  function resolveCity(destination: string, destinationIata?: string): string {
-    const iata = destinationIata?.toUpperCase();
-    if (!iata) return destination;
-    const known = cityByIata.get(iata);
-    if (known) return known;
-    cityByIata.set(iata, destination);
-    return destination;
-  }
-
   return {
     async getPriceWindow({
       originIata,
@@ -205,7 +191,6 @@ export function createMcpTravelTools(
 
     async searchStays({
       destination,
-      destinationIata,
       checkIn,
       checkOut,
       adults,
@@ -217,7 +202,7 @@ export function createMcpTravelTools(
       const { data } = await callTool(
         "search_stays",
         {
-          cityName: resolveCity(destination, destinationIata),
+          cityName: destination,
           checkIn,
           checkOut,
           adults,
@@ -231,11 +216,11 @@ export function createMcpTravelTools(
       return data;
     },
 
-    async searchActivities({ destination, destinationIata, tags, freeText }): Promise<ActivityOption[]> {
+    async searchActivities({ destination, tags, freeText }): Promise<ActivityOption[]> {
       const { data } = await callTool(
         "search_activities",
         {
-          cityName: resolveCity(destination, destinationIata),
+          cityName: destination,
           ...(tags && tags.length > 0 ? { tags } : {}),
           ...(freeText?.trim() ? { freeText: freeText.trim().slice(0, 500) } : {}),
           // Room for a full list of 8 plus 8 fresh ones when the user asks again.

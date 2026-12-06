@@ -48,7 +48,6 @@ export type ExtendedSwapRequest = SwapRequest & {
 export interface ResyncToolProvider {
   searchStays(params: {
     destination: string;
-    destinationIata?: string;
     checkIn: string;
     checkOut: string;
     adults: number;
@@ -324,7 +323,9 @@ export async function resyncForShiftedDates(
   );
 
   const destination =
-    workspace.intent.location.queries?.[0] ?? frozenFlight.destinationIata;
+    workspace.destinationCity ??
+    workspace.intent.location.queries?.[0] ??
+    frozenFlight.destinationIata;
   // Without real coordinates there is no forecast (never query 0,0).
   const coords = workspace.slots.activities.items.find((a) => a.coordinates)
     ?.coordinates;
@@ -332,7 +333,6 @@ export async function resyncForShiftedDates(
   const [freshStays, weatherSummary] = await Promise.all([
     tools.searchStays({
       destination,
-      destinationIata: frozenFlight.destinationIata,
       checkIn,
       checkOut,
       adults: workspace.intent.party.adults,

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Fraunces, Geist, Geist_Mono } from "next/font/google";
 import { Providers } from "@/components/providers";
+import { TripSearchSessionProvider } from "@/components/trip/trip-search-session";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -32,7 +33,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${geistSans.variable} ${geistMono.variable} ${fraunces.variable} h-full antialiased`}
     >
       <body className="h-full">
-        <Providers>{children}</Providers>
+        <TripSearchSessionProvider>
+          <Providers>{children}</Providers>
+        </TripSearchSessionProvider>
       </body>
     </html>
   );
