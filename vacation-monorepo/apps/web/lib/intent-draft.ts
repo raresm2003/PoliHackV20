@@ -1,8 +1,9 @@
-import { differenceInDays, parseISO } from "date-fns";
+import { addMonths, differenceInDays, endOfMonth, format, parseISO, startOfMonth, startOfToday } from "date-fns";
 import {
   VacationIntentSchema,
   type BudgetPriority,
   type LocationIntent,
+  type PeriodIntent,
   type VacationIntent,
 } from "@vacation/contracts";
 import { formatMoney } from "@/lib/workspace-ops";
@@ -13,15 +14,28 @@ import { formatMoney } from "@/lib/workspace-ops";
  * VacationIntent, dropping or repairing anything incomplete instead of
  * blocking: the only hard requirement is at least one adult.
  */
+/**
+ * How the "When" segment is answered:
+ * - dates:   a calendar range (long ranges can still search a shorter trip inside)
+ * - months:  whole months, e.g. Jan – Feb, plus a trip length
+ * - anytime: no dates at all, just a trip length; the planner picks the window
+ */
+export type DateMode = "dates" | "months" | "anytime";
+
 export interface IntentDraft {
   locationMode: LocationIntent["mode"];
   locationQuery: string;
-  originIata: string;
-  maxFlightHours: string;
+  /** The city the trip starts from, typed like the destination. */
+  originQuery: string;
+  dateMode: DateMode;
   startDate: string | null;
   endDate: string | null;
   /** null = automatic: "window" when the range is longer than 7 days. */
   periodMode: "exact" | "window" | null;
+  /** First and last month ("yyyy-MM") of a flexible-months search. */
+  startMonth: string | null;
+  endMonth: string | null;
+  /** Trip length in days, searched for in "window" and "anytime" periods. */
   tripLength: [number, number];
   preferWeekends: boolean;
   adults: number;
@@ -40,6 +54,8 @@ export interface IntentDraft {
 export const FLEX_RANGE_THRESHOLD_DAYS = 7;
 export const DEFAULT_TRIP_LENGTH: [number, number] = [3, 5];
 export const MAX_TRIP_LENGTH_DAYS = 21;
+/** How many months ahead the flexible-months picker offers. */
+export const MONTHS_AHEAD = 12;
 
 export const QUICK_TAGS = [
   "beach",
@@ -55,11 +71,13 @@ export const QUICK_TAGS = [
 export const EMPTY_DRAFT: IntentDraft = {
   locationMode: "flexible",
   locationQuery: "",
-  originIata: "",
-  maxFlightHours: "",
+  originQuery: "",
+  dateMode: "anytime",
   startDate: null,
   endDate: null,
   periodMode: null,
+  startMonth: null,
+  endMonth: null,
   tripLength: DEFAULT_TRIP_LENGTH,
   preferWeekends: false,
   adults: 1,
@@ -90,14 +108,81 @@ export function isFlexibleRange(draft: Pick<IntentDraft, "startDate" | "endDate"
   return (rangeDays(draft) ?? 0) > FLEX_RANGE_THRESHOLD_DAYS;
 }
 
-/** Period mode actually sent: short or missing ranges are always "exact". */
-export function effectivePeriodMode(draft: IntentDraft): "exact" | "window" {
+const toIsoDay = (date: Date) => format(date, "yyyy-MM-dd");
+export const toMonthKey = (date: Date) => format(date, "yyyy-MM");
+
+/** The next MONTHS_AHEAD months, this one first, as "yyyy-MM" keys. */
+export function upcomingMonths(): string[] {
+  const first = startOfMonth(startOfToday());
+  return Array.from({ length: MONTHS_AHEAD }, (_, i) => toMonthKey(addMonths(first, i)));
+}
+
+/**
+ * The dates a flexible-months choice covers: the 1st of the first month (or
+ * today, for the current month) to the last day of the last month.
+ */
+export function monthWindow(
+  draft: Pick<IntentDraft, "startMonth" | "endMonth">
+): { startDate: string; endDate: string } | null {
+  if (!draft.startMonth) return null;
+  const end = draft.endMonth ?? draft.startMonth;
+  const [first, last] = end < draft.startMonth ? [end, draft.startMonth] : [draft.startMonth, end];
+  const today = toIsoDay(startOfToday());
+  const firstDay = `${first}-01`;
+  return {
+    startDate: firstDay < today ? today : firstDay,
+    endDate: toIsoDay(endOfMonth(parseISO(`${last}-01`))),
+  };
+}
+
+/** The window the draft searches in, or null when any time works. */
+export function searchWindow(draft: IntentDraft): { startDate: string; endDate: string | null } | null {
+  switch (draft.dateMode) {
+    case "anytime":
+      return null;
+    case "months":
+      return monthWindow(draft);
+    case "dates":
+      return draft.startDate ? { startDate: draft.startDate, endDate: draft.endDate } : null;
+  }
+}
+
+/**
+ * Period mode actually sent: no dates means "anytime", months are always a
+ * "window", and short calendar ranges are always "exact".
+ */
+export function effectivePeriodMode(draft: IntentDraft): PeriodIntent["mode"] {
+  if (!searchWindow(draft)) return "anytime";
+  if (draft.dateMode === "months") return "window";
   return isFlexibleRange(draft) ? (draft.periodMode ?? "window") : "exact";
 }
 
-/** Longest trip that is still shorter than the selected range. */
+/** Longest trip that fits: for a calendar range, still shorter than the range. */
 export function maxTripLength(draft: IntentDraft): number {
-  return Math.max(1, Math.min((rangeDays(draft) ?? 1) - 1, MAX_TRIP_LENGTH_DAYS));
+  const window = searchWindow(draft);
+  if (!window) return MAX_TRIP_LENGTH_DAYS;
+  const days = window.endDate ? differenceInDays(parseISO(window.endDate), parseISO(window.startDate)) : 1;
+  const cap = draft.dateMode === "dates" ? days - 1 : days;
+  return Math.max(1, Math.min(cap, MAX_TRIP_LENGTH_DAYS));
+}
+
+/** Months covered by a "window" period that runs whole months, else null. */
+export function monthsFromPeriod(period: PeriodIntent): { startMonth: string; endMonth: string } | null {
+  const { mode, startDate, endDate } = period;
+  if (mode !== "window" || !startDate || !endDate) return null;
+  const endsOnMonthEnd = toIsoDay(endOfMonth(parseISO(endDate))) === endDate;
+  const startsOnMonthStart = startDate.endsWith("-01") || startDate === toIsoDay(startOfToday());
+  return endsOnMonthEnd && startsOnMonthStart
+    ? { startMonth: startDate.slice(0, 7), endMonth: endDate.slice(0, 7) }
+    : null;
+}
+
+/** "Jan – Feb 2027", "Dec 2026 – Jan 2027", or "Mar 2027". */
+export function formatMonthRange(startMonth: string, endMonth: string | null): string {
+  const label = (month: string, withYear: boolean) => format(parseISO(`${month}-01`), withYear ? "MMM yyyy" : "MMM");
+  if (!endMonth || endMonth === startMonth) return label(startMonth, true);
+  const sameYear = startMonth.slice(0, 4) === endMonth.slice(0, 4);
+  return `${label(startMonth, !sameYear)} – ${label(endMonth, true)}`;
 }
 
 export function clampTripLength(draft: IntentDraft): [number, number] {
@@ -117,10 +202,6 @@ function optionalNumber(value: string, { positive = false } = {}): number | unde
 function optionalText(value: string): string | undefined {
   const trimmed = value.trim();
   return trimmed ? trimmed : undefined;
-}
-
-export function isValidIata(value: string): boolean {
-  return /^[A-Za-z]{3}$/.test(value.trim());
 }
 
 /** True when the hard max typed is below the target; buildIntent swaps them. */
@@ -143,6 +224,8 @@ export function buildIntent(draft: IntentDraft): BuildResult {
   const locationMode = draft.locationMode === "open" || !query ? "open" : draft.locationMode;
 
   const periodMode = effectivePeriodMode(draft);
+  const window = searchWindow(draft);
+  const searchesLength = periodMode !== "exact";
   const [lengthMin, lengthMax] = clampTripLength(draft);
 
   const ages = draft.childAges
@@ -160,15 +243,14 @@ export function buildIntent(draft: IntentDraft): BuildResult {
     location: {
       mode: locationMode,
       queries: locationMode === "open" ? undefined : [query],
-      originIata: isValidIata(draft.originIata) ? draft.originIata : undefined,
-      maxFlightHours: optionalNumber(draft.maxFlightHours, { positive: true }),
+      originQuery: optionalText(draft.originQuery),
     },
     period: {
       mode: periodMode,
-      startDate: draft.startDate ?? undefined,
-      endDate: draft.startDate ? (draft.endDate ?? undefined) : undefined,
-      tripLengthDays: periodMode === "window" ? { min: lengthMin, max: lengthMax } : undefined,
-      preferWeekends: periodMode === "window" && draft.preferWeekends ? true : undefined,
+      startDate: window?.startDate,
+      endDate: window?.endDate ?? undefined,
+      tripLengthDays: searchesLength ? { min: lengthMin, max: lengthMax } : undefined,
+      preferWeekends: searchesLength && draft.preferWeekends ? true : undefined,
     },
     party: {
       adults: draft.adults,
@@ -194,18 +276,22 @@ export function buildIntent(draft: IntentDraft): BuildResult {
 export function draftFromIntent(intent: VacationIntent): IntentDraft {
   const { location, period, party, budget, activities } = intent;
   const childCount = party.children?.count ?? 0;
+  const months = monthsFromPeriod(period);
+  const dateMode: DateMode = period.mode === "anytime" || !period.startDate ? "anytime" : months ? "months" : "dates";
+  const range = { startDate: period.startDate ?? null, endDate: period.endDate ?? null };
   return {
     locationMode: location.mode,
     locationQuery: location.queries?.join(", ") ?? "",
-    originIata: location.originIata ?? "",
-    maxFlightHours: location.maxFlightHours?.toString() ?? "",
-    startDate: period.startDate ?? null,
-    endDate: period.endDate ?? null,
+    // An intent from elsewhere may only know the airport; the planner reads either.
+    originQuery: location.originQuery ?? location.originIata ?? "",
+    dateMode,
+    startDate: dateMode === "dates" ? range.startDate : null,
+    endDate: dateMode === "dates" ? range.endDate : null,
     // Only a long range carries a real choice; otherwise stay automatic so a
     // range picked later still defaults to "window".
-    periodMode: isFlexibleRange({ startDate: period.startDate ?? null, endDate: period.endDate ?? null })
-      ? period.mode
-      : null,
+    periodMode: dateMode === "dates" && isFlexibleRange(range) && period.mode !== "anytime" ? period.mode : null,
+    startMonth: months?.startMonth ?? null,
+    endMonth: months?.endMonth ?? null,
     tripLength: period.tripLengthDays
       ? [period.tripLengthDays.min, period.tripLengthDays.max]
       : DEFAULT_TRIP_LENGTH,
@@ -255,16 +341,21 @@ export function describeIntent(intent: VacationIntent): ConstraintChip[] {
   else if (location.queries?.length) {
     add("location", "location", location.mode === "exact" ? location.queries.join(", ") : `Vibe: ${location.queries.join(", ")}`);
   }
-  if (location.originIata) add("origin", "location", `From ${location.originIata}`);
-  if (location.maxFlightHours) add("maxFlightHours", "location", `≤ ${location.maxFlightHours}h flight`);
+  const origin = location.originQuery ?? location.originIata;
+  if (origin) add("origin", "location", `From ${origin}`);
 
-  if (period.startDate) {
+  const months = monthsFromPeriod(period);
+  if (period.mode === "anytime" || !period.startDate) add("dates", "dates", "Any time", false);
+  else if (months) add("dates", "dates", `Within ${formatMonthRange(months.startMonth, months.endMonth)}`);
+  else {
     const range = period.endDate ? `${formatDay(period.startDate)} – ${formatDay(period.endDate)}` : `From ${formatDay(period.startDate)}`;
     add("dates", "dates", period.mode === "window" ? `Within ${range}` : range);
   }
-  if (period.mode === "window" && period.tripLengthDays) {
+  if (period.mode !== "exact" && period.tripLengthDays) {
     const { min, max } = period.tripLengthDays;
-    add("tripLength", "dates", min === max ? `${plural(min, "day")} trip` : `${min}–${max} day trip`);
+    // Only a calendar range can fall back to "use the whole range".
+    const removable = period.mode === "window" && !months;
+    add("tripLength", "dates", min === max ? `${plural(min, "day")} trip` : `${min}–${max} day trip`, removable);
   }
   if (period.preferWeekends) add("weekends", "dates", "Prefer weekends");
 
@@ -295,11 +386,17 @@ export function removeConstraint(draft: IntentDraft, chipId: string): IntentDraf
     case "location":
       return { ...draft, locationMode: EMPTY_DRAFT.locationMode, locationQuery: "" };
     case "origin":
-      return { ...draft, originIata: "" };
-    case "maxFlightHours":
-      return { ...draft, maxFlightHours: "" };
+      return { ...draft, originQuery: "" };
     case "dates":
-      return { ...draft, startDate: null, endDate: null, periodMode: null, preferWeekends: false };
+      return {
+        ...draft,
+        dateMode: "anytime",
+        startDate: null,
+        endDate: null,
+        periodMode: null,
+        startMonth: null,
+        endMonth: null,
+      };
     case "tripLength":
       return { ...draft, periodMode: "exact" };
     case "weekends":
@@ -340,7 +437,7 @@ export const DEMO_PRESETS: IntentPreset[] = [
     id: "lisbon-food",
     label: "Sunny coast & food · 2 adults · €1,400",
     intent: VacationIntentSchema.parse({
-      location: { mode: "flexible", queries: ["sunny coastal city with great food"], originIata: "OTP", maxFlightHours: 6 },
+      location: { mode: "flexible", queries: ["sunny coastal city with great food"], originQuery: "Bucharest" },
       period: {
         mode: "window",
         startDate: "2027-05-10",
@@ -356,7 +453,7 @@ export const DEMO_PRESETS: IntentPreset[] = [
     id: "family-surprise",
     label: "Surprise family week · 2+2 · cheapest",
     intent: VacationIntentSchema.parse({
-      location: { mode: "open", originIata: "OTP", maxFlightHours: 4 },
+      location: { mode: "open", originQuery: "Bucharest" },
       period: {
         mode: "window",
         startDate: "2027-07-01",
@@ -367,6 +464,17 @@ export const DEMO_PRESETS: IntentPreset[] = [
       party: { adults: 2, children: { count: 2, ages: [6, 9] }, notes: "Stroller-friendly, ground-floor room" },
       budget: { currency: "EUR", target: 2500, hardMax: 3000, priority: "cheapest" },
       activities: { tags: ["beach", "kid-friendly", "nature"] },
+    }),
+  },
+  {
+    id: "rome-anytime",
+    label: "Rome any time · 4 days · from Cluj",
+    intent: VacationIntentSchema.parse({
+      location: { mode: "exact", queries: ["Rome, Italy"], originQuery: "Cluj-Napoca" },
+      period: { mode: "anytime", tripLengthDays: { min: 4, max: 4 } },
+      party: { adults: 2 },
+      budget: { currency: "EUR", priority: "balanced" },
+      activities: { tags: ["culture", "food"] },
     }),
   },
 ];

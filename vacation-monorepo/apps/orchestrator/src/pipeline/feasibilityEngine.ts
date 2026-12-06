@@ -273,67 +273,39 @@ function computeActivityAffinity(
   return hits;
 }
 
+/**
+ * Ranks activities best match first: the most interest tags matched, then the
+ * provider's own order (Geoapify lists the most prominent places first).
+ * Duplicate names are dropped. Price never decides the rank.
+ */
+export function rankActivities(
+  activities: ActivityOption[],
+  intent: VacationIntent,
+  limit = MAX_CANDIDATES_PER_SLOT
+): ActivityOption[] {
+  const seen = new Set<string>();
+  const unique = activities.filter((activity) => {
+    const key = activity.name.trim().toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return unique
+    .map((activity, index) => ({
+      activity,
+      index,
+      affinity: computeActivityAffinity(activity, intent),
+    }))
+    .sort((a, b) => b.affinity - a.affinity || a.index - b.index)
+    .slice(0, limit)
+    .map(({ activity }) => activity);
+}
+
 function trimActivitiesWithDiversity(
   activities: ActivityOption[],
   intent: VacationIntent
 ): ActivityOption[] {
-  if (activities.length <= MAX_CANDIDATES_PER_SLOT) {
-    return [...activities].sort((a, b) => {
-      const affinityDiff =
-        computeActivityAffinity(b, intent) - computeActivityAffinity(a, intent);
-      if (affinityDiff !== 0) return affinityDiff;
-      if (a.estimatedPrice !== b.estimatedPrice) {
-        return a.estimatedPrice - b.estimatedPrice;
-      }
-      return a.id.localeCompare(b.id);
-    });
-  }
-
-  const byPrice = [...activities].sort((a, b) => {
-    if (a.estimatedPrice !== b.estimatedPrice) {
-      return a.estimatedPrice - b.estimatedPrice;
-    }
-    return a.id.localeCompare(b.id);
-  });
-
-  const byAffinity = [...activities].sort((a, b) => {
-    const affinityDiff =
-      computeActivityAffinity(b, intent) - computeActivityAffinity(a, intent);
-    if (affinityDiff !== 0) return affinityDiff;
-    if (a.estimatedPrice !== b.estimatedPrice) {
-      return a.estimatedPrice - b.estimatedPrice;
-    }
-    return a.id.localeCompare(b.id);
-  });
-
-  const selected: ActivityOption[] = [];
-  const selectedIds = new Set<string>();
-
-  const addActivity = (activity: ActivityOption | undefined): void => {
-    if (
-      activity &&
-      !selectedIds.has(activity.id) &&
-      selected.length < MAX_CANDIDATES_PER_SLOT
-    ) {
-      selected.push(activity);
-      selectedIds.add(activity.id);
-    }
-  };
-
-  // Cheapest + best tag-matched + indoor/outdoor diversity
-  addActivity(byPrice[0]);
-  addActivity(byAffinity[0]);
-  addActivity(byAffinity.find((a) => a.weatherFriendly === "indoor"));
-  addActivity(byAffinity.find((a) => a.weatherFriendly === "outdoor"));
-
-  for (const activity of byAffinity) {
-    if (selected.length >= MAX_CANDIDATES_PER_SLOT) {
-      break;
-    }
-    addActivity(activity);
-  }
-
-  return selected;
+  return rankActivities(activities, intent);
 }
 
 /**

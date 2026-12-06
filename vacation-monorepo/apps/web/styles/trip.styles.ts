@@ -74,11 +74,16 @@ export const stayCard = {
 } as const;
 
 export const activitiesCard = {
-  weatherLine:
-    "flex w-fit items-center gap-2 text-sm font-medium text-muted-foreground",
-  weatherIcon: "size-4 shrink-0 text-primary",
-  description: "line-clamp-3 text-sm leading-relaxed text-muted-foreground",
-  price: slotPrice,
+  // Full card width, under the header like the other cards' swap tray: one
+  // column on narrow canvases, two columns of four on wide ones.
+  list: "grid grid-cols-1 gap-x-10 border-t border-border px-6 py-2 @3xl:grid-flow-col @3xl:grid-cols-2 @3xl:grid-rows-4",
+  item: "flex items-start gap-3 border-b border-border py-3 last:border-b-0 @3xl:[&:nth-child(4n)]:border-b-0",
+  rank: "mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-semibold tabular-nums text-muted-foreground",
+  body: "flex min-w-0 flex-1 flex-col gap-0.5",
+  name: "truncate text-sm font-medium text-foreground",
+  meta: "flex items-center gap-1.5 text-xs text-muted-foreground",
+  metaIcon: "size-3.5 shrink-0",
+  price: "shrink-0 text-sm font-medium tabular-nums text-foreground",
 } as const;
 
 export const tripCanvas = {

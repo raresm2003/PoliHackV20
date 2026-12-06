@@ -176,52 +176,20 @@ function createSampleWorkspace(
       },
       activities: {
         locked: false,
-        selected: {
-          id: "act_1",
-          provider: "geoapify",
-          name: "Alfama Sunset Walking & Petiscos Tour",
-          category: "food_and_culture",
-          neighborhood: "Alfama",
-          durationHours: 3.5,
-          estimatedPrice: 85.5,
-          currency: "EUR",
-          weatherFriendly: "outdoor",
-          description:
-            "Guided walk through Alfama viewpoints with three traditional tapas stops.",
-          coordinates: { lat: 38.7117, lng: -9.1303 },
-        },
-        alternatives: [
+        items: [
           {
-            id: "act_2",
-            provider: "mock",
-            name: "National Tile Museum & Tile Workshop",
-            category: "art",
-            neighborhood: "Xabregas",
-            durationHours: 2.5,
-            estimatedPrice: 45.5,
-            currency: "EUR",
-            weatherFriendly: "indoor",
-            description:
-              "Explore historic azulejos and paint your own ceramic tile.",
-            tradeoffArchetype: "value",
-            tradeoffLabel: "Save €40 · Rain-proof indoor craft",
-            priceDelta: 0,
-          },
-          {
-            id: "act_3",
-            provider: "mock",
-            name: "Tagus Private Sailboat Charter",
-            category: "sailing",
-            neighborhood: "Belém",
-            durationHours: 2,
-            estimatedPrice: 185.5,
+            id: "act_1",
+            provider: "geoapify",
+            name: "Alfama Sunset Walking & Petiscos Tour",
+            category: "food_and_culture",
+            neighborhood: "Alfama",
+            durationHours: 3.5,
+            estimatedPrice: 85.5,
             currency: "EUR",
             weatherFriendly: "outdoor",
             description:
-              "Private golden-hour sail past Belém Tower and 25 de Abril Bridge.",
-            tradeoffArchetype: "wildcard",
-            tradeoffLabel: "+€100 · Private sunset sail",
-            priceDelta: 0,
+              "Guided walk through Alfama viewpoints with three traditional tapas stops.",
+            coordinates: { lat: 38.7117, lng: -9.1303 },
           },
         ],
       },
@@ -413,8 +381,16 @@ describe("recalculateWorkspacePricing", () => {
     expect(result.slots.flight.alternatives[1]?.priceDelta).toBe(80);
     expect(result.slots.accommodation.alternatives[0]?.priceDelta).toBe(-160.04);
     expect(result.slots.accommodation.alternatives[1]?.priceDelta).toBe(279.96);
-    expect(result.slots.activities.alternatives[0]?.priceDelta).toBe(-40);
-    expect(result.slots.activities.alternatives[1]?.priceDelta).toBe(100);
+  });
+
+  it("counts every listed activity in activitiesTotal", () => {
+    const input = createSampleWorkspace();
+    const first = input.slots.activities.items[0]!;
+    input.slots.activities.items.push({ ...first, id: "act_extra", name: "Extra", estimatedPrice: 14.5 });
+
+    const result = recalculateWorkspacePricing(input);
+    expect(result.pricing.activitiesTotal).toBe(100);
+    expect(result.pricing.grandTotal).toBe(1250.03);
   });
 
   it("flags withinHardMax as false when grandTotal exceeds hardMax", () => {

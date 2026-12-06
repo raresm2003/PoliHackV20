@@ -212,33 +212,12 @@ export function executeInstantSwap(
       },
     };
   } else {
-    // activities slot (supports optional replaceSelectedId when targeting current selection)
-    if (
-      req.replaceSelectedId !== undefined &&
-      req.replaceSelectedId !== workspace.slots.activities.selected.id &&
-      !workspace.slots.activities.selected.id.includes(req.replaceSelectedId)
-    ) {
-      throw new SwapError(
-        `Selected activity "${req.replaceSelectedId}" does not match current activities slot selection`,
-        400
-      );
-    }
-
-    const swappedActivitySlot = swapSlotItem(
-      workspace.slots.activities,
-      alternativeId
+    // Activities are a ranked list with nothing to swap in; the copilot
+    // re-rolls the whole list instead.
+    throw new SwapError(
+      "Activities are a list, not a single pick: ask the copilot for different activities instead",
+      400
     );
-    updatedWorkspace = {
-      ...workspace,
-      slots: {
-        ...workspace.slots,
-        activities: swappedActivitySlot,
-      },
-      pricing: {
-        ...workspace.pricing,
-        lastVerifiedAt: nowIso,
-      },
-    };
   }
 
   const pricedWorkspace = recalculateWorkspacePricing(updatedWorkspace);
@@ -394,9 +373,8 @@ export async function resyncForShiftedDates(
 
   const destination =
     workspace.intent.location.queries?.[0] ?? frozenFlight.destinationIata;
-  const coords = workspace.slots.activities.selected.coordinates ??
-    workspace.slots.activities.alternatives.find((a) => a.coordinates)
-      ?.coordinates ?? { lat: 0, lng: 0 };
+  const coords = workspace.slots.activities.items.find((a) => a.coordinates)
+    ?.coordinates ?? { lat: 0, lng: 0 };
 
   const [freshStays, weatherDays] = await Promise.all([
     tools.searchStays({

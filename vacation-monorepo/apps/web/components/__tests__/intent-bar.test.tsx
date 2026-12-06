@@ -59,6 +59,7 @@ describe("IntentBar", () => {
 
     await user.click(screen.getByRole("button", { name: /when/i }));
     const picker = await screen.findByRole("dialog");
+    await user.click(within(picker).getByRole("radio", { name: /exact dates/i }));
     expect(within(picker).queryByText(/trip length/i)).not.toBeInTheDocument();
 
     await user.click(within(picker).getByRole("button", { name: /March 10th, 2027/ }));
@@ -79,5 +80,70 @@ describe("IntentBar", () => {
     expect(period.endDate).toBe("2027-03-24");
     expect(period.tripLengthDays).toBeDefined();
     expect(period.tripLengthDays!.max).toBeLessThan(14);
+  });
+
+  it("searches any time by default, sending only a trip length", async () => {
+    const { onSubmit, user } = renderBar();
+
+    await user.click(screen.getByRole("button", { name: /find best trip/i }));
+
+    const { period } = submitted(onSubmit);
+    expect(period.mode).toBe("anytime");
+    expect(period.startDate).toBeUndefined();
+    expect(period.endDate).toBeUndefined();
+    expect(period.tripLengthDays).toEqual({ min: 3, max: 5 });
+  });
+
+  it("turns a month range into a window over whole months", async () => {
+    const { onSubmit, user } = renderBar();
+
+    await user.click(screen.getByRole("button", { name: /when/i }));
+    const picker = await screen.findByRole("dialog");
+    await user.click(within(picker).getByRole("radio", { name: /flexible months/i }));
+    // Picked backwards on purpose: the range is put in order.
+    await user.click(within(picker).getByRole("button", { name: "May 2027" }));
+    await user.click(within(picker).getByRole("button", { name: "April 2027" }));
+    expect(within(picker).getByRole("button", { name: "April 2027" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(picker).getByText(/trip length/i)).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: /when/i })).toHaveTextContent("Apr – May 2027");
+    await user.click(screen.getByRole("button", { name: /find best trip/i }));
+
+    const { period } = submitted(onSubmit);
+    expect(period.mode).toBe("window");
+    expect(period.startDate).toBe("2027-04-01");
+    expect(period.endDate).toBe("2027-05-31");
+    expect(period.tripLengthDays).toBeDefined();
+  });
+
+  it("starts the current month's window today", async () => {
+    vi.setSystemTime(new Date("2027-03-15T10:00:00Z"));
+    const { onSubmit, user } = renderBar();
+
+    await user.click(screen.getByRole("button", { name: /when/i }));
+    const picker = await screen.findByRole("dialog");
+    await user.click(within(picker).getByRole("radio", { name: /flexible months/i }));
+    await user.click(within(picker).getByRole("button", { name: "March 2027" }));
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: /find best trip/i }));
+
+    const { period } = submitted(onSubmit);
+    expect(period.startDate).toBe("2027-03-15");
+    expect(period.endDate).toBe("2027-03-31");
+  });
+
+  it("sends the departure city as typed instead of an airport code", async () => {
+    const { onSubmit, user } = renderBar();
+
+    await user.click(screen.getByRole("button", { name: /^from/i }));
+    await user.type(await screen.findByLabelText(/leaving from/i), "Cluj-Napoca");
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: /find best trip/i }));
+
+    const { location } = submitted(onSubmit);
+    expect(location.originQuery).toBe("Cluj-Napoca");
+    expect(location.originIata).toBeUndefined();
+    expect(location.maxFlightHours).toBeUndefined();
   });
 });

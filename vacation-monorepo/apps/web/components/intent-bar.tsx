@@ -9,6 +9,7 @@ import {
   Minus,
   PanelRightClose,
   PanelRightOpen,
+  PlaneTakeoff,
   Plus,
   Search,
   Sparkles,
@@ -42,12 +43,15 @@ import {
   describeIntent,
   draftFromIntent,
   effectivePeriodMode,
+  formatMonthRange,
   isFlexibleRange,
-  isValidIata,
   maxTripLength,
+  monthWindow,
   rangeDays,
   removeConstraint,
+  upcomingMonths,
   type ChipGroup,
+  type DateMode,
   type IntentDraft,
 } from "@/lib/intent-draft";
 import { formatMoney } from "@/lib/workspace-ops";
@@ -180,7 +184,6 @@ const LOCATION_MODES: Array<{ value: LocationIntent["mode"]; label: string; plac
 function LocationFields({ draft, update }: { draft: IntentDraft; update: UpdateDraft }) {
   const id = useId();
   const mode = LOCATION_MODES.find((m) => m.value === draft.locationMode) ?? LOCATION_MODES[1]!;
-  const originInvalid = draft.originIata.trim() !== "" && !isValidIata(draft.originIata);
 
   return (
     <div className="flex flex-col gap-3">
@@ -216,58 +219,86 @@ function LocationFields({ draft, update }: { draft: IntentDraft; update: UpdateD
           />
         </div>
       )}
-
-      <div className={styles.locationGrid}>
-        <div className={styles.locationInputCol}>
-          <FieldLabel htmlFor={`${id}-from`} hint={originInvalid ? "3 letters" : undefined}>
-            From (airport)
-          </FieldLabel>
-          <Input
-            id={`${id}-from`}
-            value={draft.originIata}
-            onChange={(e) => update({ originIata: e.target.value.toUpperCase() })}
-            placeholder="OTP"
-            maxLength={3}
-            aria-invalid={originInvalid}
-            className={styles.originInput}
-          />
-        </div>
-        <div className={styles.locationInputCol}>
-          <FieldLabel htmlFor={`${id}-hours`}>Max flight (h)</FieldLabel>
-          <Input
-            id={`${id}-hours`}
-            type="number"
-            inputMode="decimal"
-            min={1}
-            value={draft.maxFlightHours}
-            onChange={(e) => update({ maxFlightHours: e.target.value })}
-            placeholder="Any"
-          />
-        </div>
-      </div>
     </div>
   );
 }
 
-function DateFields({ draft, update }: { draft: IntentDraft; update: UpdateDraft }) {
+function OriginFields({ draft, update }: { draft: IntentDraft; update: UpdateDraft }) {
   const id = useId();
+  return (
+    <div className={styles.locationInputCol}>
+      <FieldLabel htmlFor={`${id}-from`}>Leaving from</FieldLabel>
+      <Input
+        id={`${id}-from`}
+        value={draft.originQuery}
+        onChange={(e) => update({ originQuery: e.target.value })}
+        placeholder="Bucharest, Romania"
+        autoFocus
+      />
+      <p className={styles.fieldHelp}>We&apos;ll fly from the main airport serving this city.</p>
+    </div>
+  );
+}
+
+const DATE_MODES: Array<{ value: DateMode; label: string }> = [
+  { value: "dates", label: "Exact dates" },
+  { value: "months", label: "Flexible months" },
+  { value: "anytime", label: "Any time" },
+];
+
+/** Trip-length slider and weekend switch, for every search that picks the dates. */
+function TripLengthFields({ draft, update }: { draft: IntentDraft; update: UpdateDraft }) {
+  const id = useId();
+  const [minLength, maxLength] = clampTripLength(draft);
+  const cap = maxTripLength(draft);
+
+  return (
+    <>
+      <div className={styles.flexibleSliderWrap}>
+        <FieldLabel hint={`up to ${cap}`}>
+          Trip length · {minLength === maxLength ? `${minLength} days` : `${minLength}–${maxLength} days`}
+        </FieldLabel>
+        <Slider
+          value={[minLength, maxLength]}
+          onValueChange={(value) => update({ tripLength: [value[0] ?? minLength, value[1] ?? maxLength] })}
+          min={1}
+          max={cap}
+          step={1}
+          aria-label="Trip length in days"
+        />
+      </div>
+      <div className={styles.weekendRow}>
+        <Label htmlFor={`${id}-weekends`} className={styles.weekendLabel}>
+          Prefer trips that include a weekend
+        </Label>
+        <Switch
+          id={`${id}-weekends`}
+          checked={draft.preferWeekends}
+          onCheckedChange={(checked) => update({ preferWeekends: checked })}
+        />
+      </div>
+    </>
+  );
+}
+
+function CalendarFields({ draft, update }: { draft: IntentDraft; update: UpdateDraft }) {
   const days = rangeDays(draft);
   const flexible = isFlexibleRange(draft);
   const mode = effectivePeriodMode(draft);
-  const [minLength, maxLength] = clampTripLength(draft);
 
   const selected: DateRange | undefined = draft.startDate
     ? { from: parseISO(draft.startDate), to: draft.endDate ? parseISO(draft.endDate) : undefined }
     : undefined;
 
   return (
-    <div className={styles.dateFieldsWrap}>
+    <>
       <Calendar
         mode="range"
         numberOfMonths={2}
         selected={selected}
         defaultMonth={selected?.from}
         disabled={{ before: startOfToday() }}
+        className={styles.calendar}
         onSelect={(range) =>
           update({
             startDate: range?.from ? toIso(range.from) : null,
@@ -299,33 +330,88 @@ function DateFields({ draft, update }: { draft: IntentDraft; update: UpdateDraft
             </ToggleGroupItem>
           </ToggleGroup>
 
-          {mode === "window" && (
-            <>
-              <div className={styles.flexibleSliderWrap}>
-                <FieldLabel hint={`up to ${maxTripLength(draft)}`}>
-                  Trip length · {minLength === maxLength ? `${minLength} days` : `${minLength}–${maxLength} days`}
-                </FieldLabel>
-                <Slider
-                  value={[minLength, maxLength]}
-                  onValueChange={(value) => update({ tripLength: [value[0] ?? minLength, value[1] ?? maxLength] })}
-                  min={1}
-                  max={maxTripLength(draft)}
-                  step={1}
-                  aria-label="Trip length in days"
-                />
-              </div>
-              <div className={styles.weekendRow}>
-                <Label htmlFor={`${id}-weekends`} className={styles.weekendLabel}>
-                  Prefer trips that include a weekend
-                </Label>
-                <Switch
-                  id={`${id}-weekends`}
-                  checked={draft.preferWeekends}
-                  onCheckedChange={(checked) => update({ preferWeekends: checked })}
-                />
-              </div>
-            </>
-          )}
+          {mode === "window" && <TripLengthFields draft={draft} update={update} />}
+        </div>
+      )}
+    </>
+  );
+}
+
+function MonthFields({ draft, update }: { draft: IntentDraft; update: UpdateDraft }) {
+  const months = upcomingMonths();
+  const window = monthWindow(draft);
+  const [first, last] = window ? [window.startDate.slice(0, 7), window.endDate.slice(0, 7)] : [null, null];
+
+  // The first click starts a range, the second closes it (in either direction).
+  function pick(month: string) {
+    if (!draft.startMonth || draft.endMonth) update({ startMonth: month, endMonth: null });
+    else if (month < draft.startMonth) update({ startMonth: month, endMonth: draft.startMonth });
+    else update({ endMonth: month });
+  }
+
+  return (
+    <div className={styles.datePanel}>
+      <div className={styles.monthGrid} role="group" aria-label="Months to travel in">
+        {months.map((month) => {
+          const date = parseISO(`${month}-01`);
+          const inRange = first !== null && last !== null && month >= first && month <= last;
+          const edge = month === first || month === last;
+          return (
+            <button
+              key={month}
+              type="button"
+              onClick={() => pick(month)}
+              aria-pressed={inRange}
+              aria-label={format(date, "MMMM yyyy")}
+              className={cn(styles.monthButton, inRange && styles.monthButtonInRange, edge && styles.monthButtonEdge)}
+            >
+              {format(date, "MMM")}
+              <span className={styles.monthYear}>{format(date, "yyyy")}</span>
+            </button>
+          );
+        })}
+      </div>
+      <p className={styles.fieldHelp}>
+        {window
+          ? `We'll find the best trip between ${shortDay(window.startDate)} and ${shortDay(window.endDate)}.`
+          : "Pick a month, or a first and last month."}
+      </p>
+      <Separator />
+      <TripLengthFields draft={draft} update={update} />
+    </div>
+  );
+}
+
+function DateFields({ draft, update }: { draft: IntentDraft; update: UpdateDraft }) {
+  return (
+    <div className={styles.dateFieldsWrap}>
+      <div className={styles.dateModeRow}>
+        <ToggleGroup
+          type="single"
+          variant="outline"
+          size="sm"
+          spacing={0}
+          value={draft.dateMode}
+          onValueChange={(value) => value && update({ dateMode: value as DateMode })}
+          className="w-full"
+          aria-label="How flexible are your dates?"
+        >
+          {DATE_MODES.map((m) => (
+            <ToggleGroupItem key={m.value} value={m.value} className={cn("flex-1", SELECTED_ITEM)}>
+              {m.label}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+      </div>
+
+      {draft.dateMode === "dates" && <CalendarFields draft={draft} update={update} />}
+      {draft.dateMode === "months" && <MonthFields draft={draft} update={update} />}
+      {draft.dateMode === "anytime" && (
+        <div className={styles.datePanel}>
+          <p className={styles.locationOpenHint}>
+            No dates needed: we&apos;ll pick the best time in the next 12 months for where you&apos;re going.
+          </p>
+          <TripLengthFields draft={draft} update={update} />
         </div>
       )}
     </div>
@@ -490,18 +576,21 @@ function ActivityFields({ draft, update }: { draft: IntentDraft; update: UpdateD
 
 function summarize(intent: VacationIntent | null, draft: IntentDraft) {
   const location = !intent || intent.location.mode === "open" ? "Anywhere" : (intent.location.queries?.join(", ") ?? "Anywhere");
+  const origin = draft.originQuery.trim() || "Your city";
 
-  const dates = draft.startDate
-    ? draft.endDate
-      ? `${shortDay(draft.startDate)} – ${shortDay(draft.endDate)}`
-      : `From ${shortDay(draft.startDate)}`
-    : "Any time";
+  const periodMode = effectivePeriodMode(draft);
   const [minLength, maxLength] = clampTripLength(draft);
-  const datesBadge = isFlexibleRange(draft)
-    ? effectivePeriodMode(draft) === "window"
-      ? `Best ${minLength === maxLength ? minLength : `${minLength}–${maxLength}`}d`
-      : "Full range"
-    : undefined;
+  const length = minLength === maxLength ? `${minLength}` : `${minLength}–${maxLength}`;
+  let dates = "Any time";
+  let datesBadge: string | undefined = periodMode === "anytime" ? `${length}d trip` : undefined;
+  if (draft.dateMode === "months" && draft.startMonth) {
+    const [first, last] = [draft.startMonth, draft.endMonth ?? draft.startMonth].sort();
+    dates = formatMonthRange(first!, last!);
+    datesBadge = `${length}d trip`;
+  } else if (draft.dateMode === "dates" && draft.startDate) {
+    dates = draft.endDate ? `${shortDay(draft.startDate)} – ${shortDay(draft.endDate)}` : `From ${shortDay(draft.startDate)}`;
+    if (isFlexibleRange(draft)) datesBadge = periodMode === "window" ? `Best ${length}d` : "Full range";
+  }
 
   const kids = draft.childAges.length;
   const party = `${draft.adults} adult${draft.adults === 1 ? "" : "s"}${kids ? `, ${kids} ${kids === 1 ? "child" : "children"}` : ""}`;
@@ -523,6 +612,7 @@ function summarize(intent: VacationIntent | null, draft: IntentDraft) {
 
   return {
     location,
+    origin,
     dates,
     datesBadge,
     party,
@@ -595,6 +685,17 @@ export function IntentBar({
         </div>
 
         <div className={styles.segmentsBar}>
+          <Segment
+            icon={PlaneTakeoff}
+            label="From"
+            value={summary.origin}
+            empty={!draft.originQuery.trim()}
+            className="max-w-44 min-w-28"
+            contentClassName="w-80"
+          >
+            <OriginFields draft={draft} update={update} />
+          </Segment>
+          <Separator orientation="vertical" className={styles.segmentSeparator} />
           <Segment icon={MapPin} label="Where" value={summary.location} empty={summary.location === "Anywhere"} className="max-w-56 min-w-32">
             <LocationFields draft={draft} update={update} />
           </Segment>
@@ -603,7 +704,7 @@ export function IntentBar({
             icon={CalendarDays}
             label="When"
             value={summary.dates}
-            empty={!draft.startDate}
+            empty={summary.dates === "Any time"}
             badge={summary.datesBadge}
             contentClassName="w-auto p-0"
           >

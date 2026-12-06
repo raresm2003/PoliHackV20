@@ -159,6 +159,42 @@ function roundTo(value: number, decimals: number): number {
   return Object.is(rounded, -0) ? 0 : rounded;
 }
 
+/** "Any time" searches start this far out, so there is still time to book. */
+const ANYTIME_LEAD_DAYS = 14;
+/** Window searched when the LLM's suggestion for an "any time" trip is unusable. */
+const ANYTIME_DEFAULT_SPAN_DAYS = 60;
+const ANYTIME_MAX_SPAN_DAYS = 92;
+const ANYTIME_HORIZON_DAYS = 365;
+
+/**
+ * The search window for a trip with no dates: the LLM's suggested window
+ * (best season for the destinations) when it is sane, otherwise the
+ * ANYTIME_DEFAULT_SPAN_DAYS starting ANYTIME_LEAD_DAYS from today.
+ */
+export function resolveAnytimeWindow(
+  suggested: { startDate?: string; endDate?: string },
+  todayIso: string,
+  minTripLength: number
+): { startDate: string; endDate: string; fromSuggestion: boolean } {
+  const { startDate, endDate } = suggested;
+  if (startDate && endDate) {
+    const span = diffUtcDays(startDate, endDate);
+    const sane =
+      startDate > todayIso &&
+      endDate <= addUtcDays(todayIso, ANYTIME_HORIZON_DAYS) &&
+      span >= minTripLength &&
+      span <= ANYTIME_MAX_SPAN_DAYS;
+    if (sane) return { startDate, endDate, fromSuggestion: true };
+  }
+
+  const start = addUtcDays(todayIso, ANYTIME_LEAD_DAYS);
+  return {
+    startDate: start,
+    endDate: addUtcDays(start, Math.max(ANYTIME_DEFAULT_SPAN_DAYS, minTripLength)),
+    fromSuggestion: false,
+  };
+}
+
 function preserveExplicitFormFields(
   merged: VacationIntent,
   formIntent: Partial<VacationIntent>
@@ -167,12 +203,18 @@ function preserveExplicitFormFields(
     ...merged,
     location: {
       ...merged.location,
+      ...(formIntent.location?.originQuery !== undefined
+        ? { originQuery: formIntent.location.originQuery }
+        : {}),
       ...(formIntent.location?.originIata !== undefined
         ? { originIata: formIntent.location.originIata }
         : {}),
     },
     period: {
       ...merged.period,
+      ...(formIntent.period?.mode !== undefined
+        ? { mode: formIntent.period.mode }
+        : {}),
       ...(formIntent.period?.startDate !== undefined
         ? { startDate: formIntent.period.startDate }
         : {}),
@@ -337,8 +379,10 @@ function buildWindowRationale(params: {
   windowEnd: string;
   currency: string;
   preferWeekends: boolean;
+  /** True when the user gave no dates and the planner chose the window. */
+  anytime?: boolean;
 }): string {
-  const { best, allSlices, windowStart, windowEnd, currency, preferWeekends } =
+  const { best, allSlices, windowStart, windowEnd, currency, preferWeekends, anytime } =
     params;
 
   const windowCalendarDays = diffUtcDays(windowStart, windowEnd) + 1;
@@ -361,7 +405,7 @@ function buildWindowRationale(params: {
 
   const weekendClause = preferWeekends ? " with weekend alignment" : "";
 
-  return `${best.startDate} to ${best.endDate} in ${best.destination.city} (${best.destination.iataCode}) ranked #1 across your ${windowCalendarDays}-day window, pairing ${priceClause} with ${rainClause}${weekendClause}.`;
+  return `${best.startDate} to ${best.endDate} in ${best.destination.city} (${best.destination.iataCode}) ranked #1 across ${anytime ? `the ${windowCalendarDays}-day window we searched (${windowStart} to ${windowEnd}, since any time works for you)` : `your ${windowCalendarDays}-day window`}, pairing ${priceClause} with ${rainClause}${weekendClause}.`;
 }
 
 /**
@@ -381,10 +425,12 @@ export async function planIntentAndWindows(
     `You are a travel intent normalization planner. Today's date is ${todayIso}.`,
     "Merge the structured formIntent with the optional userMessage into a strict VacationIntent and concrete candidateDestinations.",
     "CRITICAL RULES:",
-    "1. Preserve explicit form numbers and fields (party.adults, budget.hardMax, budget.target, budget.currency, period.startDate, period.endDate, period.tripLengthDays, location.originIata) verbatim UNLESS userMessage explicitly and directly overrides them.",
-    "2. If location.mode is 'flexible' or 'open', return 1 to 2 concrete candidateDestinations (each with city, country, 3-letter uppercase iataCode, lat, lng) matching the destination preferences, originIata, and maxFlightHours.",
+    "1. Preserve explicit form numbers and fields (party.adults, budget.hardMax, budget.target, budget.currency, period.mode, period.startDate, period.endDate, period.tripLengthDays, location.originQuery, location.originIata) verbatim UNLESS userMessage explicitly and directly overrides them.",
+    "2. If location.mode is 'flexible' or 'open', return 1 to 2 concrete candidateDestinations (each with city, country, 3-letter uppercase iataCode, lat, lng) matching the destination preferences, the departure city, and maxFlightHours if given.",
     "3. If location.mode is 'exact', return 1 concrete candidateDestination matching location.queries.",
     "4. Ensure endDate >= startDate, tripLengthDays.max >= tripLengthDays.min, and budget.hardMax >= budget.target when both are present.",
+    "5. location.originQuery is the city the traveller departs from. Set location.originIata to the 3-letter uppercase IATA code of the main international airport serving that city (e.g. Bucharest -> OTP, London -> LHR). Never pick a destination in the departure city itself. If there is no originQuery and no originIata, leave originIata unset.",
+    `6. If period.mode is 'anytime', the traveller has no dates: keep mode 'anytime' and set period.startDate and period.endDate to a 30 to 60 day search window that starts at least ${ANYTIME_LEAD_DAYS} days after today, ends within the next 12 months, and falls in the best season for the candidate destinations and the requested activities. Keep tripLengthDays.`,
   ].join("\n");
 
   const prompt = [
@@ -416,19 +462,19 @@ export async function planIntentAndWindows(
     throw new Error("No candidate destination was resolved from intent");
   }
 
-  if (normalizedIntent.period.mode === "exact") {
-    const startDate =
-      normalizedIntent.period.startDate ?? formIntent.period?.startDate;
-    const endDate =
-      normalizedIntent.period.endDate ??
-      formIntent.period?.endDate ??
-      startDate;
+  const period = normalizedIntent.period;
+  const knownStart = period.startDate ?? formIntent.period?.startDate;
+  const knownEnd = period.endDate ?? formIntent.period?.endDate;
+  // No dates (the user picked "any time", or nothing usable came back): the
+  // planner chooses the window, then searches it like any other window.
+  const anytime =
+    period.mode === "anytime" ||
+    !knownStart ||
+    (period.mode === "window" && !knownEnd);
 
-    if (!startDate || !endDate) {
-      throw new Error(
-        "Exact period mode requires startDate and endDate on the trip intent"
-      );
-    }
+  if (period.mode === "exact" && !anytime && knownStart) {
+    const startDate = knownStart;
+    const endDate = knownEnd ?? knownStart;
 
     onProgress?.(
       `Using exact dates ${startDate} to ${endDate} for ${primaryDestination.city}.`
@@ -459,14 +505,27 @@ export async function planIntentAndWindows(
     };
   }
 
-  const windowStart =
-    normalizedIntent.period.startDate ?? formIntent.period?.startDate;
-  const windowEnd =
-    normalizedIntent.period.endDate ?? formIntent.period?.endDate;
+  const anytimeWindow = anytime
+    ? resolveAnytimeWindow(
+        { startDate: period.startDate, endDate: period.endDate },
+        todayIso,
+        period.tripLengthDays?.min ?? 1
+      )
+    : null;
+  const windowStart = anytimeWindow?.startDate ?? knownStart;
+  const windowEnd = anytimeWindow?.endDate ?? knownEnd;
 
   if (!windowStart || !windowEnd) {
     throw new Error(
       "Window period mode requires startDate and endDate defining the search window"
+    );
+  }
+
+  if (anytimeWindow) {
+    onProgress?.(
+      anytimeWindow.fromSuggestion
+        ? `No dates given: searching ${windowStart} to ${windowEnd}, a good season for ${candidateDestinations.map((d) => d.city).join(", ")}.`
+        : `No dates given: searching the next available window, ${windowStart} to ${windowEnd}.`
     );
   }
 
@@ -477,7 +536,7 @@ export async function planIntentAndWindows(
     );
   }
 
-  const tripLength = normalizedIntent.period.tripLengthDays ?? {
+  const tripLength = period.tripLengthDays ?? {
     min: Math.min(3, windowSpanDays),
     max: Math.min(5, windowSpanDays),
   };
@@ -489,7 +548,7 @@ export async function planIntentAndWindows(
   }
 
   const originIata = normalizedIntent.location.originIata ?? "OTP";
-  const preferWeekends = Boolean(normalizedIntent.period.preferWeekends);
+  const preferWeekends = Boolean(period.preferWeekends);
 
   onProgress?.(
     `Fetching flight price windows and weather across ${windowStart}–${windowEnd} for ${candidateDestinations.map((d) => d.city).join(", ")}...`
@@ -693,6 +752,7 @@ export async function planIntentAndWindows(
     windowEnd,
     currency: normalizedIntent.budget.currency,
     preferWeekends,
+    anytime,
   });
 
   onProgress?.(
@@ -700,7 +760,20 @@ export async function planIntentAndWindows(
   );
 
   return {
-    intent: normalizedIntent,
+    // An "any time" trip becomes the window that was actually searched, so a
+    // follow-up search from chat looks at the same dates.
+    intent: anytime
+      ? {
+          ...normalizedIntent,
+          period: {
+            ...period,
+            mode: "window",
+            startDate: windowStart,
+            endDate: windowEnd,
+            tripLengthDays: tripLength,
+          },
+        }
+      : normalizedIntent,
     candidateDestinations,
     slices: topSlices,
     windowRationale,

@@ -125,8 +125,11 @@ async function playSteps(
 
 /** True when `workspace` is still the untouched mock trip (same picks in every slot). */
 function isPristineMockTrip(workspace: TripWorkspaceState): boolean {
-  return (Object.keys(MOCK_TRIP.slots) as SlotKey[]).every(
-    (slot) => workspace.slots[slot].selected.id === MOCK_TRIP.slots[slot].selected.id
+  const activityIds = (ws: TripWorkspaceState) => ws.slots.activities.items.map((a) => a.id).join("|");
+  return (
+    workspace.slots.flight.selected.id === MOCK_TRIP.slots.flight.selected.id &&
+    workspace.slots.accommodation.selected.id === MOCK_TRIP.slots.accommodation.selected.id &&
+    activityIds(workspace) === activityIds(MOCK_TRIP)
   );
 }
 
@@ -286,11 +289,11 @@ function useMockTripWorkspace(): TripWorkspaceApi {
 
       const start = workspaceRef.current;
       if (!start) {
-        reply("Plan a trip first: fill in the bar above and press Find Best Trip, then I can re-roll parts of it.");
+        reply("Plan a trip first, then I can change any part of it.");
         return;
       }
       if (resyncing.current) {
-        reply("Give me a second: I'm still re-syncing your stay to the new flight dates. Ask again once it's done.");
+        reply("One moment: I'm still moving your stay to the new flight dates. Ask again once it's done.");
         return;
       }
 

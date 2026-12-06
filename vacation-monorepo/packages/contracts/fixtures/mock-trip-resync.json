@@ -231,71 +231,134 @@
       "locked": false
     },
     "activities": {
-      "selected": {
-        "id": "act_bundle_coast_food",
-        "provider": "mock",
-        "name": "Alfama Food Walk, Sintra Coastal Trail & Sunset Sail",
-        "category": "curated-bundle",
-        "neighborhood": "Alfama, Sintra & Belém",
-        "durationHours": 10,
-        "estimatedPrice": 210,
-        "currency": "EUR",
-        "weatherFriendly": "outdoor",
-        "description": "Three curated experiences for 2 adults: Alfama food walk (3h, €90), Sintra coastal trail (5h, €40) and sunset sailboat on the Tagus (2h, €80)."
-      },
-      "alternatives": [
+      "items": [
         {
-          "id": "act_viewpoints_market",
-          "provider": "geoapify",
-          "name": "Miradouros & Mercado da Ribeira Tour",
-          "category": "sightseeing",
-          "neighborhood": "Graça & Cais do Sodré",
-          "durationHours": 4,
-          "estimatedPrice": 30,
-          "currency": "EUR",
-          "weatherFriendly": "both",
-          "description": "Self-guided walk between free hilltop viewpoints, ending with tastings at the Mercado da Ribeira (about €30 for 2 adults).",
-          "tradeoffArchetype": "value",
-          "tradeoffLabel": "-€180 · Free viewpoints & market tour",
-          "priceDelta": -180
-        },
-        {
-          "id": "act_private_wine",
+          "id": "act_alfama_food",
           "provider": "mock",
-          "name": "Private Portuguese Wine Tasting",
-          "category": "food-and-drink",
-          "neighborhood": "Bairro Alto",
-          "durationHours": 3,
-          "estimatedPrice": 290,
-          "currency": "EUR",
-          "weatherFriendly": "indoor",
-          "description": "Private sommelier-led tasting for 2 adults with regional wines, cheeses and charcuterie.",
-          "coordinates": {
-            "lat": 38.7133,
-            "lng": -9.1456
-          },
-          "tradeoffArchetype": "comfort",
-          "tradeoffLabel": "+€80 · Private wine tasting",
-          "priceDelta": 80
-        },
-        {
-          "id": "act_azulejo_workshop",
-          "provider": "mock",
-          "name": "Azulejo Tile-Making Workshop",
-          "category": "workshop",
+          "name": "Alfama Food Walk",
+          "category": "food",
           "neighborhood": "Alfama",
-          "durationHours": 2.5,
-          "estimatedPrice": 110,
+          "durationHours": 3,
+          "estimatedPrice": 90,
           "currency": "EUR",
-          "weatherFriendly": "indoor",
-          "description": "Hands-on indoor workshop where 2 adults paint their own traditional Portuguese tiles.",
+          "weatherFriendly": "outdoor",
+          "description": "Guided tasting walk through Alfama's lanes: petiscos, ginjinha and local cheeses for 2 adults.",
           "coordinates": {
             "lat": 38.7118,
             "lng": -9.13
-          },
-          "tradeoffArchetype": "wildcard",
-          "tradeoffLabel": "-€100 · Indoor tile-making workshop",
-          "priceDelta": -100
+          }
+        },
+        {
+          "id": "act_tagus_sail",
+          "provider": "mock",
+          "name": "Sunset Sail on the Tagus",
+          "category": "boat-tour",
+          "neighborhood": "Belém",
+          "durationHours": 2,
+          "estimatedPrice": 60,
+          "currency": "EUR",
+          "weatherFriendly": "outdoor",
+          "description": "Two-hour sailboat trip past the Belém Tower and under the 25 de Abril bridge at sunset.",
+          "coordinates": {
+            "lat": 38.6916,
+            "lng": -9.216
+          }
+        },
+        {
+          "id": "act_belem_walk",
+          "provider": "geoapify",
+          "name": "Belém Waterfront Walk",
+          "category": "sightseeing",
+          "neighborhood": "Belém",
+          "durationHours": 2.5,
+          "estimatedPrice": 0,
+          "currency": "EUR",
+          "weatherFriendly": "outdoor",
+          "description": "Free riverside walk past the Belém Tower, Padrão dos Descobrimentos and Jerónimos Monastery.",
+          "coordinates": {
+            "lat": 38.697,
+            "lng": -9.206
+          }
+        },
+        {
+          "id": "act_graca_viewpoint",
+          "provider": "geoapify",
+          "name": "Miradouro da Graça",
+          "category": "viewpoint",
+          "neighborhood": "Graça",
+          "durationHours": 1,
+          "estimatedPrice": 0,
+          "currency": "EUR",
+          "weatherFriendly": "outdoor",
+          "description": "One of Lisbon's best free hilltop viewpoints, over the castle and the river.",
+          "coordinates": {
+            "lat": 38.7163,
+            "lng": -9.131
+          }
+        },
+        {
+          "id": "act_tile_museum",
+          "provider": "geoapify",
+          "name": "National Tile Museum",
+          "category": "museum",
+          "neighborhood": "Xabregas",
+          "durationHours": 2,
+          "estimatedPrice": 20,
+          "currency": "EUR",
+          "weatherFriendly": "indoor",
+          "description": "Five centuries of Portuguese azulejos in a former convent with a gilded chapel.",
+          "coordinates": {
+            "lat": 38.7247,
+            "lng": -9.1137
+          }
+        },
+        {
+          "id": "act_ribeira_market",
+          "provider": "geoapify",
+          "name": "Mercado da Ribeira Tastings",
+          "category": "food",
+          "neighborhood": "Cais do Sodré",
+          "durationHours": 1.5,
+          "estimatedPrice": 30,
+          "currency": "EUR",
+          "weatherFriendly": "indoor",
+          "description": "Lisbon's food hall: small plates from local chefs under one roof.",
+          "coordinates": {
+            "lat": 38.7069,
+            "lng": -9.1458
+          }
+        },
+        {
+          "id": "act_sintra_trail",
+          "provider": "mock",
+          "name": "Sintra Coastal Trail",
+          "category": "nature",
+          "neighborhood": "Sintra",
+          "durationHours": 5,
+          "estimatedPrice": 10,
+          "currency": "EUR",
+          "weatherFriendly": "outdoor",
+          "description": "Day hike from Sintra's palaces to the cliffs at Cabo da Roca; train fare included.",
+          "coordinates": {
+            "lat": 38.7876,
+            "lng": -9.3905
+          }
+        },
+        {
+          "id": "act_lx_factory",
+          "provider": "geoapify",
+          "name": "LX Factory",
+          "category": "culture",
+          "neighborhood": "Alcântara",
+          "durationHours": 2,
+          "estimatedPrice": 0,
+          "currency": "EUR",
+          "weatherFriendly": "both",
+          "description": "Converted industrial complex with bookshops, street art, cafés and design stores.",
+          "coordinates": {
+            "lat": 38.7037,
+            "lng": -9.1786
+          }
         }
       ],
       "locked": false

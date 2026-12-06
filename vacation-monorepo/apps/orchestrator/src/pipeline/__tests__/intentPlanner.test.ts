@@ -1,5 +1,5 @@
 import type { VacationIntent } from "@vacation/contracts";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { mockGenerateStructured } = vi.hoisted(() => ({
   mockGenerateStructured: vi.fn(),
@@ -11,6 +11,7 @@ vi.mock("../../llm/client.js", () => ({
 
 import {
   planIntentAndWindows,
+  resolveAnytimeWindow,
   type CandidateDestination,
   type PriceWindowPoint,
   type TravelToolProvider,
@@ -306,5 +307,107 @@ describe("planIntentAndWindows", () => {
     expect(result.intent.period.startDate).toBe("2027-07-01");
     expect(result.intent.period.endDate).toBe("2027-07-05");
     expect(result.intent.location.originIata).toBe("OTP");
+  });
+
+  describe("any time (no dates)", () => {
+    const flatTools = (): TravelToolProvider => ({
+      getPriceWindow: vi.fn(async ({ startDate }) => [
+        { date: startDate, price: 120, currency: "EUR" },
+      ]),
+      getWeather: vi.fn(async ({ startDate }) => [
+        { date: startDate, avgTempC: 22, rainChancePct: 10 },
+      ]),
+    });
+
+    const anytimeForm = {
+      location: { mode: "exact" as const, queries: ["Rome"], originQuery: "Cluj-Napoca" },
+      period: { mode: "anytime" as const, tripLengthDays: { min: 4, max: 4 } },
+      party: { adults: 2 },
+      budget: { currency: "EUR", priority: "balanced" as const },
+      activities: {},
+    };
+    const rome: CandidateDestination = {
+      city: "Rome",
+      country: "Italy",
+      iataCode: "FCO",
+      lat: 41.9,
+      lng: 12.5,
+    };
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2027-01-10T12:00:00Z"));
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("searches the season the LLM suggests and resolves the origin city to an airport", async () => {
+      mockGenerateStructured.mockResolvedValueOnce({
+        intent: {
+          ...anytimeForm,
+          location: { ...anytimeForm.location, originIata: "CLJ" },
+          period: { ...anytimeForm.period, startDate: "2027-04-15", endDate: "2027-05-31" },
+        },
+        candidateDestinations: [rome],
+      });
+      const tools = flatTools();
+
+      const result = await planIntentAndWindows({ formIntent: anytimeForm, tools });
+
+      expect(tools.getPriceWindow).toHaveBeenCalledWith(
+        expect.objectContaining({
+          originIata: "CLJ",
+          destinationIata: "FCO",
+          startDate: "2027-04-15",
+          endDate: "2027-05-31",
+        })
+      );
+      expect(result.intent.location.originQuery).toBe("Cluj-Napoca");
+      expect(result.intent.period).toMatchObject({
+        mode: "window",
+        startDate: "2027-04-15",
+        endDate: "2027-05-31",
+        tripLengthDays: { min: 4, max: 4 },
+      });
+      for (const slice of result.slices) {
+        expect(diffUtcDays(slice.startDate, slice.endDate)).toBe(4);
+        expect(slice.startDate >= "2027-04-15").toBe(true);
+        expect(slice.endDate <= "2027-05-31").toBe(true);
+      }
+      expect(result.windowRationale).toContain("any time works for you");
+    });
+
+    it("falls back to a default window when the LLM returns no usable dates", async () => {
+      mockGenerateStructured.mockResolvedValueOnce({
+        // The LLM drifted to "exact" with no dates; the form said any time.
+        intent: { ...anytimeForm, period: { mode: "exact" } },
+        candidateDestinations: [rome],
+      });
+
+      const result = await planIntentAndWindows({ formIntent: anytimeForm, tools: flatTools() });
+
+      expect(result.intent.period).toMatchObject({
+        mode: "window",
+        startDate: "2027-01-24",
+        endDate: "2027-03-25",
+      });
+      expect(result.slices.length).toBeGreaterThan(0);
+    });
+
+    it("rejects suggested windows in the past, too far out, too long, or too short", () => {
+      const today = "2027-01-10";
+      const fallback = { startDate: "2027-01-24", endDate: "2027-03-25", fromSuggestion: false };
+      expect(resolveAnytimeWindow({ startDate: "2026-12-01", endDate: "2027-01-20" }, today, 3)).toEqual(fallback);
+      expect(resolveAnytimeWindow({ startDate: "2028-03-01", endDate: "2028-03-30" }, today, 3)).toEqual(fallback);
+      expect(resolveAnytimeWindow({ startDate: "2027-02-01", endDate: "2027-08-01" }, today, 3)).toEqual(fallback);
+      expect(resolveAnytimeWindow({ startDate: "2027-02-01", endDate: "2027-02-03" }, today, 4)).toEqual(fallback);
+      expect(resolveAnytimeWindow({ startDate: "2027-02-01", endDate: "2027-03-15" }, today, 4)).toEqual({
+        startDate: "2027-02-01",
+        endDate: "2027-03-15",
+        fromSuggestion: true,
+      });
+    });
   });
 });

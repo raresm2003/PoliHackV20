@@ -184,49 +184,31 @@ function createSampleWorkspace(): TripWorkspaceState {
         locked: false,
       },
       activities: {
-        selected: {
-          id: "act_bundle_coast_food",
-          provider: "mock",
-          name: "Alfama Food Walk & Sunset Sail",
-          category: "curated-bundle",
-          neighborhood: "Alfama & Belém",
-          durationHours: 6,
-          estimatedPrice: 210,
-          currency: "EUR",
-          weatherFriendly: "outdoor",
-          description: "Food walk and sunset sail.",
-          coordinates: { lat: 38.7118, lng: -9.13 },
-        },
-        alternatives: [
+        items: [
           {
-            id: "act_viewpoints",
-            provider: "geoapify",
-            name: "Miradouros Market Tour",
-            category: "sightseeing",
-            neighborhood: "Graça",
-            durationHours: 4,
-            estimatedPrice: 30,
+            id: "act_food_walk",
+            provider: "mock",
+            name: "Alfama Food Walk",
+            category: "food",
+            neighborhood: "Alfama",
+            durationHours: 3,
+            estimatedPrice: 90,
             currency: "EUR",
-            weatherFriendly: "both",
-            description: "Viewpoints & market tour.",
-            tradeoffArchetype: "value",
-            tradeoffLabel: "-€180 · Market tour",
-            priceDelta: -180,
+            weatherFriendly: "outdoor",
+            description: "Food walk.",
+            coordinates: { lat: 38.7118, lng: -9.13 },
           },
           {
-            id: "act_tiles",
+            id: "act_sunset_sail",
             provider: "mock",
-            name: "Azulejo Workshop",
-            category: "workshop",
-            neighborhood: "Alfama",
-            durationHours: 2.5,
-            estimatedPrice: 110,
+            name: "Sunset Sail",
+            category: "boat-tour",
+            neighborhood: "Belém",
+            durationHours: 2,
+            estimatedPrice: 120,
             currency: "EUR",
-            weatherFriendly: "indoor",
-            description: "Tile workshop.",
-            tradeoffArchetype: "wildcard",
-            tradeoffLabel: "-€100 · Indoor workshop",
-            priceDelta: -100,
+            weatherFriendly: "outdoor",
+            description: "Sunset sail on the Tagus.",
           },
         ],
         locked: false,
@@ -344,19 +326,16 @@ describe("executeInstantSwap", () => {
     ).toBe(60); // 420 - 360
   });
 
-  it("supports activity swapping and throws 404/400 SwapError on invalid inputs", () => {
+  it("rejects activity swaps (activities are a list) and throws 404/400 SwapError on invalid inputs", () => {
     const initial = createSampleWorkspace();
 
-    const swappedAct = executeInstantSwap(initial, {
-      slot: "activities",
-      alternativeId: "act_viewpoints",
-      replaceSelectedId: "act_bundle_coast_food",
-    });
-    expect(swappedAct.workspace.slots.activities.selected.id).toBe(
-      "act_viewpoints"
-    );
-    expect(swappedAct.workspace.pricing.activitiesTotal).toBe(30);
-    expect(swappedAct.workspace.pricing.grandTotal).toBe(1090);
+    try {
+      executeInstantSwap(initial, { slot: "activities", alternativeId: "act_food_walk" });
+      expect.unreachable("Should have thrown SwapError 400");
+    } catch (err) {
+      expect(err).toBeInstanceOf(SwapError);
+      expect((err as SwapError).statusCode).toBe(400);
+    }
 
     try {
       executeInstantSwap(initial, {

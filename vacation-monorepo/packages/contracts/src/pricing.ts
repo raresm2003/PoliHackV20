@@ -8,18 +8,22 @@ export function roundCurrency(value: number): number {
 /**
  * Pure, deterministic pricing recalculation for a TripWorkspaceState.
  * Recomputes slot totals, grandTotal, remainingBudget, withinHardMax,
- * and each alternative's signed priceDelta relative to its slot's selected item.
+ * and each flight/stay alternative's signed priceDelta relative to its slot's
+ * selected item. Activities count as the sum of the listed items.
  */
 export function recalculateWorkspacePricing(
   state: TripWorkspaceState
 ): TripWorkspaceState {
   const selectedFlightPrice = state.slots.flight.selected.totalPrice;
   const selectedStayPrice = state.slots.accommodation.selected.totalPrice;
-  const selectedActivityPrice = state.slots.activities.selected.estimatedPrice;
+  const activitiesPrice = state.slots.activities.items.reduce(
+    (sum, item) => sum + item.estimatedPrice,
+    0
+  );
 
   const flightsTotal = roundCurrency(selectedFlightPrice);
   const stayTotal = roundCurrency(selectedStayPrice);
-  const activitiesTotal = roundCurrency(selectedActivityPrice);
+  const activitiesTotal = roundCurrency(activitiesPrice);
   const grandTotal = roundCurrency(flightsTotal + stayTotal + activitiesTotal);
 
   const { target, hardMax } = state.intent.budget;
@@ -48,13 +52,7 @@ export function recalculateWorkspacePricing(
           priceDelta: roundCurrency(alt.totalPrice - selectedStayPrice),
         })),
       },
-      activities: {
-        ...state.slots.activities,
-        alternatives: state.slots.activities.alternatives.map((alt) => ({
-          ...alt,
-          priceDelta: roundCurrency(alt.estimatedPrice - selectedActivityPrice),
-        })),
-      },
+      activities: state.slots.activities,
     },
     pricing: {
       ...state.pricing,

@@ -149,10 +149,8 @@ export function swapSlotOption(
         slots: { ...slots, accommodation: swapWithin(slots.accommodation, alternativeId, (s) => s.totalPrice) },
       };
     case "activities":
-      return {
-        ...state,
-        slots: { ...slots, activities: swapWithin(slots.activities, alternativeId, (a) => a.estimatedPrice) },
-      };
+      // A ranked list with no alternatives: nothing to swap in.
+      return state;
   }
 }
 
@@ -216,7 +214,7 @@ export function relabelAlternatives(state: TripWorkspaceState): TripWorkspaceSta
     slots: {
       flight: { ...flight, alternatives: flight.alternatives.map(relabel) },
       accommodation: { ...accommodation, alternatives: accommodation.alternatives.map(relabel) },
-      activities: { ...activities, alternatives: activities.alternatives.map(relabel) },
+      activities,
     },
   };
 }

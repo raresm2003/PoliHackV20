@@ -60,13 +60,12 @@ test("3-act demo: plan, instant swap, locked-slot re-roll", async ({ page }) => 
   expect(flightRoute).toContain("May 11–15");
 
   const rail = page.getByRole("complementary", { name: "Trip Copilot" });
-  await expect(rail.getByText("Pinned: Flight · will stay untouched")).toBeVisible();
   const input = rail.getByRole("textbox", { name: "Message the trip copilot" });
   await input.fill("Keep flight, find quieter stay");
   await input.press("Enter");
 
-  await expect(rail.getByText("Preserving locked Duffel Airways flight...")).toBeVisible();
-  await expect(rail.getByText(/exactly as pinned/)).toBeVisible({ timeout: 10_000 });
+  await expect(rail.getByText("Updating your trip…")).toBeVisible();
+  await expect(rail.getByText(/^New stay: /)).toBeVisible({ timeout: 10_000 });
 
   // The stay moved; the pinned flight (airline and dates) did not.
   await expect(stay.locator("[data-slot=card-title]")).not.toHaveText(stayTitle ?? "");
