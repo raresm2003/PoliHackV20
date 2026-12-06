@@ -15,13 +15,14 @@ import {
   type SwapResponse,
   type TradeoffArchetype,
   type TripWorkspaceState,
+  type BudgetPriority,
   type VacationIntent,
-  type WeatherSummary,
 } from "@vacation/contracts";
 import { z } from "zod";
 import { generateStructured } from "../llm/client.js";
 import { filterAndScoreCandidates } from "./feasibilityEngine.js";
 import type { WeatherDay } from "./intentPlanner.js";
+import { fetchTripWeather } from "./weatherPolicy.js";
 
 const ARCHETYPES: readonly TradeoffArchetype[] = [
   "value",
@@ -53,6 +54,7 @@ export interface ResyncToolProvider {
     adults: number;
     currency: string;
     notes?: string;
+    priority?: BudgetPriority;
   }): Promise<StayOption[]>;
 
   getWeather(params: {
@@ -229,56 +231,6 @@ export function executeInstantSwap(
   });
 }
 
-function resolveWeatherTemp(day: WeatherDay): number {
-  if (typeof day.avgTempC === "number") return day.avgTempC;
-  if (typeof day.tempMaxC === "number" && typeof day.tempMinC === "number") {
-    return (day.tempMaxC + day.tempMinC) / 2;
-  }
-  if (typeof day.tempMaxC === "number") return day.tempMaxC;
-  if (typeof day.tempMinC === "number") return day.tempMinC;
-  return 20;
-}
-
-function buildWeatherSummary(
-  weatherDays: WeatherDay[],
-  fallback: WeatherSummary
-): WeatherSummary {
-  if (weatherDays.length === 0) {
-    return fallback;
-  }
-
-  const avgTempC =
-    Math.round(
-      (weatherDays.reduce((sum, d) => sum + resolveWeatherTemp(d), 0) /
-        weatherDays.length) *
-        10
-    ) / 10;
-
-  const rainChancePct = Math.min(
-    100,
-    Math.max(
-      0,
-      Math.round(
-        weatherDays.reduce((sum, d) => sum + d.rainChancePct, 0) /
-          weatherDays.length
-      )
-    )
-  );
-
-  const condition =
-    rainChancePct <= 20
-      ? "Mostly sunny and mild"
-      : rainChancePct <= 45
-        ? "Partly cloudy with a moderate chance of showers"
-        : "Unsettled with a higher chance of rain";
-
-  return {
-    avgTempC,
-    rainChancePct,
-    summary: `${condition}, averaging ${avgTempC}°C with a ${rainChancePct}% chance of rain.`,
-  };
-}
-
 function hydrateResyncedStays(
   selection: z.infer<typeof StayResyncSelectionSchema>,
   feasibleStays: StayOption[]
@@ -373,10 +325,11 @@ export async function resyncForShiftedDates(
 
   const destination =
     workspace.intent.location.queries?.[0] ?? frozenFlight.destinationIata;
+  // Without real coordinates there is no forecast (never query 0,0).
   const coords = workspace.slots.activities.items.find((a) => a.coordinates)
-    ?.coordinates ?? { lat: 0, lng: 0 };
+    ?.coordinates;
 
-  const [freshStays, weatherDays] = await Promise.all([
+  const [freshStays, weatherSummary] = await Promise.all([
     tools.searchStays({
       destination,
       destinationIata: frozenFlight.destinationIata,
@@ -387,10 +340,12 @@ export async function resyncForShiftedDates(
       ...(workspace.intent.party.notes
         ? { notes: workspace.intent.party.notes }
         : {}),
+      priority: workspace.intent.budget.priority,
     }),
-    tools.getWeather({
-      lat: coords.lat,
-      lng: coords.lng,
+    // Shifted dates may move the trip in or out of the forecast horizon.
+    fetchTripWeather({
+      getWeather: tools.getWeather?.bind(tools),
+      coordinates: coords,
       startDate: checkIn,
       endDate: checkOut,
     }),
@@ -494,15 +449,11 @@ export async function resyncForShiftedDates(
     selection,
     feasibility.feasibleStays
   );
-  const weatherSummary = buildWeatherSummary(
-    weatherDays,
-    workspace.weatherSummary
-  );
-
+  const { weatherSummary: _previousWeather, ...rest } = workspace;
   const updatedWorkspace: TripWorkspaceState = {
-    ...workspace,
+    ...rest,
     windowRationale: selection.windowRationale,
-    weatherSummary,
+    ...(weatherSummary ? { weatherSummary } : {}),
     slots: {
       flight: frozenFlightSlot,
       accommodation: {

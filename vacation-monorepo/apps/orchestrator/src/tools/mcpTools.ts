@@ -39,6 +39,7 @@ const WeatherWindowSchema = envelope(
         rainChancePct: z.number(),
       })
     ),
+    isSeasonalEstimate: z.boolean().optional(),
   })
 );
 
@@ -176,6 +177,8 @@ export function createMcpTravelTools(
         { lat, lng, startDate, endDate },
         WeatherWindowSchema
       );
+      // Last year's weather is not a forecast; treat it as no data.
+      if (data.isSeasonalEstimate) return [];
       return data.daily.map((d) => ({
         date: d.date,
         tempMinC: d.tempMinC,
@@ -208,6 +211,7 @@ export function createMcpTravelTools(
       adults,
       currency,
       notes,
+      priority,
     }): Promise<StayOption[]> {
       const preferences = extractStayPreferences(notes);
       const { data } = await callTool(
@@ -218,20 +222,22 @@ export function createMcpTravelTools(
           checkOut,
           adults,
           currency,
-          maxResults: 10,
+          maxResults: 12,
           ...(preferences.length > 0 ? { preferences } : {}),
+          ...(priority ? { priority } : {}),
         },
         envelope(z.array(StayOptionSchema))
       );
       return data;
     },
 
-    async searchActivities({ destination, destinationIata, tags }): Promise<ActivityOption[]> {
+    async searchActivities({ destination, destinationIata, tags, freeText }): Promise<ActivityOption[]> {
       const { data } = await callTool(
         "search_activities",
         {
           cityName: resolveCity(destination, destinationIata),
           ...(tags && tags.length > 0 ? { tags } : {}),
+          ...(freeText?.trim() ? { freeText: freeText.trim().slice(0, 500) } : {}),
           // Room for a full list of 8 plus 8 fresh ones when the user asks again.
           maxResults: 20,
         },

@@ -448,10 +448,12 @@ describe("resyncForShiftedDates", () => {
         "May 16-20 keeps your locked direct flight and updates Casa do Chiado to the new dates.",
     });
 
+    // A week before the shifted dates: inside the 2-week forecast horizon.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-05-09T09:00:00Z") });
     const resynced = await resyncForShiftedDates({
       workspace: afterFlightShift,
       tools,
-    });
+    }).finally(() => vi.useRealTimers());
 
     expect(TripWorkspaceStateSchema.safeParse(resynced).success).toBe(true);
     expect(tools.searchStays).toHaveBeenCalledWith(
@@ -468,9 +470,24 @@ describe("resyncForShiftedDates", () => {
     expect(
       resynced.slots.accommodation.alternatives.map((a) => a.id)
     ).toEqual(["stay_graca_0516"]);
-    expect(resynced.weatherSummary.avgTempC).toBe(24.5);
-    expect(resynced.weatherSummary.rainChancePct).toBe(11);
+    expect(resynced.weatherSummary?.avgTempC).toBe(24.5);
+    expect(resynced.weatherSummary?.rainChancePct).toBe(11);
     expect(resynced.pricing.grandTotal).toBe(1210); // 360 + 640 + 210
+
+    // Months ahead, the forecast is dropped rather than guessed.
+    mockGenerateStructured.mockResolvedValueOnce({
+      primaryStayId: "stay_chiado_0516",
+      stayAlternatives: [],
+      windowRationale: "May 16-20 keeps your locked flight.",
+    });
+    vi.mocked(tools.getWeather).mockClear();
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-01-10T09:00:00Z") });
+    const farAhead = await resyncForShiftedDates({
+      workspace: afterFlightShift,
+      tools,
+    }).finally(() => vi.useRealTimers());
+    expect(tools.getWeather).not.toHaveBeenCalled();
+    expect(farAhead.weatherSummary).toBeUndefined();
   });
 });
 

@@ -18,6 +18,20 @@ export const SelectedDatesSchema = z
     path: ["end"],
   });
 
+/** Weather is only fetched and shown for trips starting within this many days. */
+export const WEATHER_FORECAST_HORIZON_DAYS = 14;
+
+/** Whole days from `now` (UTC) until an ISO start date; negative if in the past. */
+export function daysUntil(isoDate: string, now: Date = new Date()): number {
+  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  return Math.round((Date.parse(`${isoDate}T00:00:00Z`) - today) / 86_400_000);
+}
+
+/** True when a trip starting on `startDate` is close enough for a real forecast. */
+export function isWithinForecastHorizon(startDate: string, now: Date = new Date()): boolean {
+  return daysUntil(startDate, now) <= WEATHER_FORECAST_HORIZON_DAYS;
+}
+
 export const WeatherSummarySchema = z.object({
   avgTempC: z.number(),
   rainChancePct: z.number().min(0).max(100),
@@ -77,7 +91,11 @@ export const TripWorkspaceStateSchema = z.object({
   intent: VacationIntentSchema,
   selectedDates: SelectedDatesSchema,
   windowRationale: z.string().min(1),
-  weatherSummary: WeatherSummarySchema,
+  /**
+   * Real forecast for the selected dates. Absent when the trip starts more
+   * than WEATHER_FORECAST_HORIZON_DAYS from now, where forecasts are unreliable.
+   */
+  weatherSummary: WeatherSummarySchema.optional(),
   slots: WorkspaceSlotsSchema,
   pricing: WorkspacePricingSchema,
   dataSource: WorkspaceDataSourceSchema,

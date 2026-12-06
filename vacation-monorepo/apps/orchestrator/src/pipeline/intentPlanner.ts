@@ -1,12 +1,14 @@
 import {
   VacationIntentSchema,
   type ActivityOption,
+  type BudgetPriority,
   type FlightOption,
   type StayOption,
   type VacationIntent,
 } from "@vacation/contracts";
 import { z } from "zod";
 import { generateStructured } from "../llm/client.js";
+import { isRangeForecastable } from "./weatherPolicy.js";
 
 const MS_PER_DAY = 86_400_000;
 
@@ -80,6 +82,8 @@ export interface TravelToolProvider {
     adults: number;
     currency: string;
     notes?: string;
+    /** Budget priority: how hard to trade quality and location for price. */
+    priority?: BudgetPriority;
   }): Promise<StayOption[]>;
 
   searchActivities?(params: {
@@ -98,8 +102,9 @@ export interface DateSlice {
   startDate: string;
   endDate: string;
   estimatedFlightPrice: number;
-  avgTempC: number;
-  rainChancePct: number;
+  /** Only set when the slice is inside the real forecast range. */
+  avgTempC?: number;
+  rainChancePct?: number;
   score: number;
 }
 
@@ -389,23 +394,29 @@ function buildWindowRationale(params: {
   const avgPrice =
     allSlices.reduce((sum, slice) => sum + slice.estimatedFlightPrice, 0) /
     allSlices.length;
+  const forecastSlices = allSlices.filter(
+    (slice) => slice.rainChancePct !== undefined
+  );
   const avgRain =
-    allSlices.reduce((sum, slice) => sum + slice.rainChancePct, 0) /
-    allSlices.length;
+    forecastSlices.reduce((sum, slice) => sum + (slice.rainChancePct ?? 0), 0) /
+    Math.max(1, forecastSlices.length);
 
   const priceClause =
     best.estimatedFlightPrice <= avgPrice
       ? `competitive flight pricing (${currency} ${best.estimatedFlightPrice} vs ${currency} ${roundTo(avgPrice, 0)} window avg)`
       : `flight pricing at ${currency} ${best.estimatedFlightPrice}`;
 
+  // Weather is only cited when it came from a real forecast.
   const rainClause =
-    best.rainChancePct <= avgRain
-      ? `low ${best.rainChancePct}% rain chance (${best.avgTempC}°C avg)`
-      : `${best.rainChancePct}% rain chance (${best.avgTempC}°C avg)`;
+    best.rainChancePct === undefined
+      ? undefined
+      : best.rainChancePct <= avgRain
+        ? `low ${best.rainChancePct}% rain chance (${best.avgTempC}°C avg)`
+        : `${best.rainChancePct}% rain chance (${best.avgTempC}°C avg)`;
 
   const weekendClause = preferWeekends ? " with weekend alignment" : "";
 
-  return `${best.startDate} to ${best.endDate} in ${best.destination.city} (${best.destination.iataCode}) ranked #1 across ${anytime ? `the ${windowCalendarDays}-day window we searched (${windowStart} to ${windowEnd}, since any time works for you)` : `your ${windowCalendarDays}-day window`}, pairing ${priceClause} with ${rainClause}${weekendClause}.`;
+  return `${best.startDate} to ${best.endDate} in ${best.destination.city} (${best.destination.iataCode}) ranked #1 across ${anytime ? `the ${windowCalendarDays}-day window we searched (${windowStart} to ${windowEnd}, since any time works for you)` : `your ${windowCalendarDays}-day window`}, with ${priceClause}${rainClause ? ` and ${rainClause}` : ""}${weekendClause}.`;
 }
 
 /**
@@ -485,8 +496,6 @@ export async function planIntentAndWindows(
       startDate,
       endDate,
       estimatedFlightPrice: 0,
-      avgTempC: 0,
-      rainChancePct: 0,
       score: 100,
     };
 
@@ -550,8 +559,12 @@ export async function planIntentAndWindows(
   const originIata = normalizedIntent.location.originIata ?? "OTP";
   const preferWeekends = Boolean(period.preferWeekends);
 
+  // Forecasts beyond ~2 weeks are guesses, so weather only ranks date
+  // slices when the whole window has a real forecast.
+  const useWeather = isRangeForecastable(windowStart, windowEnd);
+
   onProgress?.(
-    `Fetching flight price windows and weather across ${windowStart}–${windowEnd} for ${candidateDestinations.map((d) => d.city).join(", ")}...`
+    `Fetching flight price windows${useWeather ? " and weather" : ""} across ${windowStart}–${windowEnd} for ${candidateDestinations.map((d) => d.city).join(", ")}...`
   );
 
   const destinationData = await Promise.all(
@@ -566,12 +579,16 @@ export async function planIntentAndWindows(
           currency: normalizedIntent.budget.currency,
           tripLengthDays: tripLength,
         }),
-        tools.getWeather({
-          lat: destination.lat,
-          lng: destination.lng,
-          startDate: windowStart,
-          endDate: windowEnd,
-        }),
+        useWeather
+          ? tools
+              .getWeather({
+                lat: destination.lat,
+                lng: destination.lng,
+                startDate: windowStart,
+                endDate: windowEnd,
+              })
+              .catch((): WeatherDay[] => [])
+          : Promise.resolve<WeatherDay[]>([]),
       ]);
 
       return { destination, pricePoints, weatherDays };
@@ -583,8 +600,8 @@ export async function planIntentAndWindows(
     startDate: string;
     endDate: string;
     estimatedFlightPrice: number;
-    avgTempC: number;
-    rainChancePct: number;
+    avgTempC?: number;
+    rainChancePct?: number;
     weekendScore: number;
   }
 
@@ -627,10 +644,9 @@ export async function planIntentAndWindows(
           fallbackAvgPrice
         );
 
-        const sliceWeather = weatherDays.filter(
+        const weatherPool = weatherDays.filter(
           (w) => w.date >= sliceStart && w.date <= sliceEnd
         );
-        const weatherPool = sliceWeather.length > 0 ? sliceWeather : weatherDays;
 
         const avgTempC =
           weatherPool.length > 0
@@ -641,7 +657,7 @@ export async function planIntentAndWindows(
                 ) / weatherPool.length,
                 1
               )
-            : 20;
+            : undefined;
 
         const rainChancePct =
           weatherPool.length > 0
@@ -656,7 +672,7 @@ export async function planIntentAndWindows(
                 ),
                 1
               )
-            : 0;
+            : undefined;
 
         rawSlices.push({
           destination,
@@ -691,7 +707,8 @@ export async function planIntentAndWindows(
   }
 
   const priority = normalizedIntent.budget.priority;
-  const weights = preferWeekends
+  const hasWeather = rawSlices.some((slice) => slice.rainChancePct !== undefined);
+  const baseWeights = preferWeekends
     ? priority === "cheapest"
       ? { cost: 0.5, rain: 0.25, weekend: 0.25 }
       : priority === "comfort"
@@ -702,6 +719,10 @@ export async function planIntentAndWindows(
       : priority === "comfort"
         ? { cost: 0.4, rain: 0.6, weekend: 0 }
         : { cost: 0.55, rain: 0.45, weekend: 0 };
+  // Without a forecast, price (and weekends) decide.
+  const weights = hasWeather
+    ? baseWeights
+    : { cost: baseWeights.cost + baseWeights.rain, rain: 0, weekend: baseWeights.weekend };
 
   const scoredSlices: DateSlice[] = rawSlices
     .map((slice) => {
@@ -709,7 +730,8 @@ export async function planIntentAndWindows(
         maxPrice > minPrice
           ? 1 - (slice.estimatedFlightPrice - minPrice) / (maxPrice - minPrice)
           : 1;
-      const rainScore = 1 - slice.rainChancePct / 100;
+      const rainScore =
+        slice.rainChancePct === undefined ? 0.5 : 1 - slice.rainChancePct / 100;
       const rawScore =
         weights.cost * costScore +
         weights.rain * rainScore +
@@ -730,8 +752,8 @@ export async function planIntentAndWindows(
       if (a.estimatedFlightPrice !== b.estimatedFlightPrice) {
         return a.estimatedFlightPrice - b.estimatedFlightPrice;
       }
-      if (a.rainChancePct !== b.rainChancePct) {
-        return a.rainChancePct - b.rainChancePct;
+      if ((a.rainChancePct ?? 0) !== (b.rainChancePct ?? 0)) {
+        return (a.rainChancePct ?? 0) - (b.rainChancePct ?? 0);
       }
       if (a.startDate !== b.startDate) {
         return a.startDate.localeCompare(b.startDate);

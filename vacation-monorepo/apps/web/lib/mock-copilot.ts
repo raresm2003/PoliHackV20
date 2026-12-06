@@ -1,6 +1,7 @@
 import {
   ActivityOptionSchema,
   MAX_ACTIVITIES,
+  isWithinForecastHorizon,
   type ActivityOption,
   type SlotKey,
   type TripWorkspaceState,
@@ -181,7 +182,16 @@ export function planMockRefinement(ws: TripWorkspaceState, message: string): Ref
     const unchanged = items.map((a) => a.id).join() === ws.slots.activities.items.map((a) => a.id).join();
     if (unchanged) return { steps: SEARCH_STEP, next: null, reply: "Your list is already rain-proof, so I kept it." };
     const next = commitChanges(ws, withActivities(ws, items), ["activities"]);
-    return { steps: SEARCH_STEP, next, reply: describeActivities(ws, next, "Rainy-day list") };
+    // Only a real forecast (trip within 2 weeks) is worth quoting.
+    const rain = ws.weatherSummary && isWithinForecastHorizon(ws.selectedDates.start)
+      ? ws.weatherSummary.rainChancePct
+      : undefined;
+    const prefix = rain === undefined
+      ? "Too early for a reliable forecast, so here's a rainy-day list"
+      : rain >= 40
+        ? `Rain chance is ${rain}%, so here's a rainy-day list`
+        : `Rain chance is only ${rain}%, but here's a rainy-day list anyway`;
+    return { steps: SEARCH_STEP, next, reply: describeActivities(ws, next, prefix) };
   }
 
   // trim: cheapest set of swaps in unlocked slots that reaches the amount.

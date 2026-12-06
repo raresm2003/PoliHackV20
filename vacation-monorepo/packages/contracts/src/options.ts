@@ -83,6 +83,10 @@ export const StayOptionSchema = z.object({
   deepLinkUrl: z.url().optional(),
   /** Requested preferences this property was verified to satisfy. */
   matchedPreferences: z.array(StayPreferenceSchema).optional(),
+  /** Official star classification (0-5), when the provider reports one. */
+  stars: z.number().min(0).max(5).optional(),
+  /** Straight-line distance from the destination's city centre. */
+  distanceKm: z.number().nonnegative().optional(),
 });
 
 export const ActivityProviderSchema = z.enum(["geoapify", "mock"]);
@@ -105,6 +109,10 @@ export const ActivityOptionSchema = z.object({
   weatherFriendly: WeatherFriendlySchema,
   description: z.string().min(1),
   coordinates: CoordinatesSchema.optional(),
+  /** Traveller interests (e.g. "food", "beach") this place was found for. */
+  matchedInterests: z.array(z.string().min(1)).optional(),
+  /** 0-10 notability/quality estimate; higher means a stronger recommendation. */
+  relevanceScore: z.number().min(0).max(10).optional(),
 });
 
 export const FlightAlternativeSchema = FlightOptionSchema.extend(

@@ -1,4 +1,4 @@
-import { StayOptionSchema, type StayOption, type StayPreference } from "@vacation/contracts";
+import { StayOptionSchema, type BudgetPriority, type StayOption, type StayPreference } from "@vacation/contracts";
 import { withRedisCache } from "../lib/cache.js";
 import { fetchJsonWithTimeout, UpstreamApiError } from "../lib/http.js";
 import { geocodeCity } from "./weather.js";
@@ -18,6 +18,8 @@ export interface SearchStaysParams extends Omit<HotelLocation, "countryCode"> {
   countryCode?: string;
   /** Requirements a stay must satisfy; matching stays are returned in preference to others. */
   preferences?: StayPreference[];
+  /** How to trade price against quality and location when ranking. Default "balanced". */
+  priority?: BudgetPriority;
   checkIn: string;
   checkOut: string;
   adults: number;
@@ -50,6 +52,9 @@ interface LiteApiHotel {
   city?: string;
   rating?: number;
   reviewCount?: number;
+  stars?: number;
+  latitude?: number;
+  longitude?: number;
   main_photo?: string;
   thumbnail?: string;
   hotelFacilities?: string[];
@@ -57,9 +62,11 @@ interface LiteApiHotel {
   facilityIds?: number[];
 }
 
-type CatalogHotel = Pick<StayOption, "id" | "name" | "neighborhood" | "rating" | "reviewCount" | "imageUrl" | "amenities"> & {
+type CatalogHotel = Pick<StayOption, "id" | "name" | "neighborhood" | "rating" | "reviewCount" | "imageUrl" | "amenities" | "stars"> & {
   facilityIds: number[];
   hotelTypeId?: number;
+  lat?: number;
+  lng?: number;
   /** Preferences evidenced by the hotel description (kept instead of the full text). */
   descriptionMatches: StayPreference[];
 };
@@ -162,7 +169,7 @@ interface CatalogQuery extends HotelLocation {
 }
 
 const getHotelCatalog = withRedisCache<CatalogQuery, CatalogHotel[]>({
-  namespace: "liteapi:hotels:v2",
+  namespace: "liteapi:hotels:v3",
   ttlSeconds: CATALOG_TTL_SECONDS,
   keyBuilder: ({ cityName, countryCode, limit, hotelTypeIds }) =>
     JSON.stringify([cityName, countryCode, limit, hotelTypeIds ?? []]),
@@ -187,6 +194,10 @@ const getHotelCatalog = withRedisCache<CatalogQuery, CatalogHotel[]>({
       const rating = StayOptionSchema.shape.rating.safeParse(nonnegativeNumber(hotel.rating));
       const reviewCount = StayOptionSchema.shape.reviewCount.safeParse(nonnegativeNumber(hotel.reviewCount));
       const amenities = hotel.hotelFacilities ?? hotel.amenities;
+      const stars = StayOptionSchema.shape.stars.safeParse(nonnegativeNumber(hotel.stars));
+      const hasCoordinates = typeof hotel.latitude === "number" && typeof hotel.longitude === "number"
+        && Number.isFinite(hotel.latitude) && Number.isFinite(hotel.longitude)
+        && !(hotel.latitude === 0 && hotel.longitude === 0);
       hotels.set(id, {
         id,
         name,
@@ -197,6 +208,8 @@ const getHotelCatalog = withRedisCache<CatalogQuery, CatalogHotel[]>({
         amenities: Array.isArray(amenities) ? firstAmenities(amenities) : [],
         facilityIds: Array.isArray(hotel.facilityIds) ? hotel.facilityIds.filter(Number.isInteger) : [],
         ...(typeof hotel.hotelTypeId === "number" ? { hotelTypeId: hotel.hotelTypeId } : {}),
+        ...(stars.success && stars.data !== undefined && stars.data > 0 ? { stars: stars.data } : {}),
+        ...(hasCoordinates ? { lat: hotel.latitude, lng: hotel.longitude } : {}),
         descriptionMatches: describedPreferences(text(hotel.hotelDescription)),
       });
     }
@@ -259,28 +272,72 @@ function cheapestRates(hotelRates: LiteApiHotelRates[], currency: string): Map<s
   return cheapest;
 }
 
-function stayValue(stay: StayOption): number {
-  return stay.rating / Math.max(stay.totalPrice, Number.EPSILON);
+const DEFAULT_CATALOG_SIZE = 100;
+const PREFERENCE_CATALOG_SIZE = 150;
+const MAX_RATE_HOTELS = 40;
+/** Beyond this, a stay is rarely a sensible base for a city trip. */
+const MAX_DISTANCE_KM = 8;
+/** Rated below this, a stay only appears when nothing better exists. */
+const MIN_GOOD_RATING = 7;
+/** Filters are relaxed whenever they would leave fewer hotels than this to price. */
+const MIN_POOL = 12;
+const HOSTEL_TYPE_ID = 203;
+
+/** Price-vs-quality weights per budget priority; quality covers rating, stars and location. */
+const PRIORITY_WEIGHTS: Record<BudgetPriority, { quality: number; price: number }> = {
+  cheapest: { quality: 0.35, price: 0.65 },
+  balanced: { quality: 0.6, price: 0.4 },
+  comfort: { quality: 0.85, price: 0.15 },
+};
+
+function distanceKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad;
+  const dLng = (b.lng - a.lng) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(h));
 }
 
-const DEFAULT_CATALOG_SIZE = 25;
-const PREFERENCE_CATALOG_SIZE = 100;
-const MAX_RATE_HOTELS = 50;
+interface RankedHotel {
+  hotel: CatalogHotel;
+  matched: StayPreference[];
+  distanceKm?: number;
+  /** 0-1: guest rating (trusted more with more reviews), stars, closeness to the centre. */
+  quality: number;
+}
+
+function hotelQuality(hotel: CatalogHotel, distance: number | undefined): number {
+  // An unrated hotel is treated as mediocre rather than terrible or great.
+  const rating = hotel.rating > 0 ? hotel.rating : 7;
+  const ratingScore = Math.min(1, Math.max(0, (rating - 6) / 4));
+  const confidence = Math.min(1, Math.log10(hotel.reviewCount + 1) / 3); // ~1000 reviews = full trust
+  const trustedRating = ratingScore * (0.55 + 0.45 * confidence);
+  const starScore = hotel.stars !== undefined ? Math.min(1, Math.max(0, (hotel.stars - 2) / 3)) : 0.4;
+  const locationScore = distance === undefined ? 0.5 : 1 - Math.min(1, distance / MAX_DISTANCE_KM);
+  return 0.6 * trustedRating + 0.15 * starScore + 0.25 * locationScore;
+}
+
+/** Applies `keep` unless that would leave too few hotels to choose from. */
+function softFilter<T>(items: T[], keep: (item: T) => boolean): T[] {
+  const kept = items.filter(keep);
+  return kept.length >= Math.min(MIN_POOL, items.length) ? kept : items;
+}
 
 /**
- * Picks the hotels to price: without preferences, the city's top listings;
- * with preferences, a wider catalog (plus self-catering property types when a
- * kitchen or apartment is wanted) ranked by how many preferences each meets.
+ * Picks the hotels worth pricing: well-rated, central properties of the
+ * right kind (no hostels unless the traveller wants the cheapest trip),
+ * with preference matches first when the traveller has requirements.
  */
-async function candidateHotels(location: HotelLocation, preferences: StayPreference[]) {
-  if (preferences.length === 0) {
-    const { data } = await getHotelCatalog({ ...location, limit: DEFAULT_CATALOG_SIZE });
-    return data.map((hotel) => ({ hotel, matched: [] as StayPreference[] }));
-  }
-
+async function candidateHotels(
+  location: HotelLocation,
+  preferences: StayPreference[],
+  center: { lat: number; lng: number } | undefined,
+  priority: BudgetPriority,
+): Promise<RankedHotel[]> {
   const wantsUnit = preferences.includes("kitchen") || preferences.includes("apartment");
+  const limit = preferences.length ? PREFERENCE_CATALOG_SIZE : DEFAULT_CATALOG_SIZE;
   const [general, units] = await Promise.all([
-    getHotelCatalog({ ...location, limit: PREFERENCE_CATALOG_SIZE }),
+    getHotelCatalog({ ...location, limit }),
     wantsUnit
       ? getHotelCatalog({ ...location, limit: PREFERENCE_CATALOG_SIZE, hotelTypeIds: APARTMENT_TYPE_IDS })
       : Promise.resolve({ data: [] as CatalogHotel[] }),
@@ -288,14 +345,43 @@ async function candidateHotels(location: HotelLocation, preferences: StayPrefere
   const byId = new Map<string, CatalogHotel>();
   for (const hotel of [...units.data, ...general.data]) byId.set(hotel.id, hotel);
 
-  return [...byId.values()]
-    .map((hotel) => ({ hotel, matched: matchPreferences(hotel, preferences) }))
-    .sort((a, b) => b.matched.length - a.matched.length)
+  let ranked: RankedHotel[] = [...byId.values()].map((hotel) => {
+    const distance = center && hotel.lat !== undefined && hotel.lng !== undefined
+      ? distanceKm(center, { lat: hotel.lat, lng: hotel.lng })
+      : undefined;
+    return { hotel, matched: matchPreferences(hotel, preferences), distanceKm: distance, quality: hotelQuality(hotel, distance) };
+  });
+
+  ranked = softFilter(ranked, ({ distanceKm: distance }) => distance === undefined || distance <= MAX_DISTANCE_KM);
+  if (priority !== "cheapest") ranked = softFilter(ranked, ({ hotel }) => hotel.hotelTypeId !== HOSTEL_TYPE_ID);
+  ranked = softFilter(ranked, ({ hotel }) => hotel.rating === 0 || hotel.rating >= MIN_GOOD_RATING);
+
+  return ranked
+    .sort((a, b) => b.matched.length - a.matched.length || b.quality - a.quality)
     .slice(0, MAX_RATE_HOTELS);
 }
 
-const searchStaysCached = withRedisCache<SearchStaysParams & HotelLocation, StayOption[]>({
-  namespace: `liteapi:stays:v3:${stayProvider()}`,
+/**
+ * Final order: quality and price blended by the traveller's budget
+ * priority. Price is judged relative to the other priced stays, so a
+ * slightly dearer but much better-rated, central hotel can win.
+ */
+function rankPricedStays<T extends { stay: StayOption; quality: number }>(options: T[], priority: BudgetPriority): T[] {
+  const prices = options.map(({ stay }) => stay.totalPrice);
+  const min = Math.min(...prices);
+  const max = Math.max(...prices);
+  const weights = PRIORITY_WEIGHTS[priority];
+  const fit = ({ stay, quality }: T) => {
+    const priceScore = max > min ? 1 - (stay.totalPrice - min) / (max - min) : 1;
+    const flexibility = stay.cancellationPolicy === "Free cancellation" ? 0.03 : 0;
+    return weights.quality * quality + weights.price * priceScore + flexibility;
+  };
+  const scores = new Map(options.map((option) => [option, fit(option)]));
+  return [...options].sort((a, b) => scores.get(b)! - scores.get(a)! || a.stay.totalPrice - b.stay.totalPrice);
+}
+
+const searchStaysCached = withRedisCache<SearchStaysParams & HotelLocation & { center?: { lat: number; lng: number } }, StayOption[]>({
+  namespace: `liteapi:stays:v4:${stayProvider()}`,
   ttlSeconds: 900,
   keyBuilder: (params) => JSON.stringify([
     params.cityName.trim(),
@@ -308,6 +394,7 @@ const searchStaysCached = withRedisCache<SearchStaysParams & HotelLocation, Stay
     params.maxBudgetTotal ?? null,
     params.maxResults ?? 15,
     [...new Set(params.preferences ?? [])].sort(),
+    params.priority ?? "balanced",
   ]),
   fn: async (params) => {
     const checkIn = StayOptionSchema.shape.checkIn.parse(params.checkIn);
@@ -321,13 +408,14 @@ const searchStaysCached = withRedisCache<SearchStaysParams & HotelLocation, Stay
     if (maxResults === 0) return [];
 
     const preferences = [...new Set(params.preferences ?? [])];
+    const priority = params.priority ?? "balanced";
     const candidates = await candidateHotels({
       cityName: params.cityName.trim(),
       countryCode: params.countryCode.trim().toUpperCase(),
-    }, preferences);
+    }, preferences, params.center, priority);
     if (candidates.length === 0) return [];
     const hotels = candidates.map(({ hotel }) => hotel);
-    const matchedById = new Map(candidates.map(({ hotel, matched }) => [hotel.id, matched]));
+    const candidateById = new Map(candidates.map((candidate) => [candidate.hotel.id, candidate]));
 
     const response = await fetchJsonWithTimeout<LiteApiResponse<LiteApiHotelRates[]>>(
       `${BASE_URL}/hotels/rates`,
@@ -354,10 +442,11 @@ const searchStaysCached = withRedisCache<SearchStaysParams & HotelLocation, Stay
     const rates = cheapestRates(response.data, currency);
     const budget = params.maxBudgetTotal === undefined ? Infinity : params.maxBudgetTotal * 1.15;
     const budgetLimit = budget * (1 + Number.EPSILON);
-    const options: { stay: StayOption; facilityIds: number[]; matched: StayPreference[] }[] = [];
+    const options: { stay: StayOption; facilityIds: number[]; matched: StayPreference[]; quality: number }[] = [];
     for (const hotel of hotels) {
       const rate = rates.get(hotel.id);
       if (!rate || rate.totalPrice > budgetLimit) continue;
+      const candidate = candidateById.get(hotel.id);
 
       const result = StayOptionSchema.safeParse({
         id: rate.offerId,
@@ -374,23 +463,25 @@ const searchStaysCached = withRedisCache<SearchStaysParams & HotelLocation, Stay
         amenities: hotel.amenities,
         imageUrl: hotel.imageUrl,
         cancellationPolicy: rate.cancellationPolicy,
+        ...(hotel.stars !== undefined ? { stars: hotel.stars } : {}),
+        ...(candidate?.distanceKm !== undefined ? { distanceKm: Math.round(candidate.distanceKm * 10) / 10 } : {}),
       });
       if (!result.success) continue;
-      const matched = matchedById.get(hotel.id) ?? [];
+      const matched = candidate?.matched ?? [];
       options.push({
         stay: preferences.length ? { ...result.data, matchedPreferences: matched } : result.data,
         facilityIds: hotel.facilityIds,
         matched,
+        quality: candidate?.quality ?? 0,
       });
     }
+    if (options.length === 0) return [];
 
     // Stays meeting every preference win outright; only when none are
     // available do partial matches (most preferences met first) fill in.
     const fullMatches = options.filter(({ matched }) => matched.length === preferences.length);
-    const pool = fullMatches.length > 0 ? fullMatches : options;
-    pool.sort((a, b) => b.matched.length - a.matched.length
-      || stayValue(b.stay) - stayValue(a.stay)
-      || a.stay.totalPrice - b.stay.totalPrice);
+    const pool = rankPricedStays(fullMatches.length > 0 ? fullMatches : options, priority)
+      .sort((a, b) => b.matched.length - a.matched.length); // stable: keeps the fit order within each group
     const selected = pool.slice(0, maxResults);
     if (!selected.some(({ stay, facilityIds }) => stay.amenities.length < 6 && facilityIds.length > 0)) {
       return selected.map(({ stay }) => stay);
@@ -411,8 +502,11 @@ const searchStaysCached = withRedisCache<SearchStaysParams & HotelLocation, Stay
 });
 
 export async function searchStays(params: SearchStaysParams) {
-  const countryCode = params.countryCode?.trim() || (await geocodeCity(params.cityName)).countryCode;
-  return searchStaysCached({ ...params, countryCode });
+  // The city centre anchors the location score; ranking still works without it.
+  const city = await geocodeCity(params.cityName).catch(() => undefined);
+  const countryCode = params.countryCode?.trim() || city?.countryCode;
+  if (!countryCode) throw new UpstreamApiError("geocoding-api.open-meteo.com", 404, "Could not resolve the city's country.");
+  return searchStaysCached({ ...params, countryCode, ...(city ? { center: { lat: city.lat, lng: city.lon } } : {}) });
 }
 
 export async function checkStayRate({ offerId }: { offerId: string }): Promise<StayRateCheck> {

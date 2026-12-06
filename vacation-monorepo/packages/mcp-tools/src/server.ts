@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { ActivitiesIntentSchema, ChildrenIntentSchema, FlightOptionSchema, StayOptionSchema, StayPreferenceSchema } from "@vacation/contracts";
+import { ActivitiesIntentSchema, BudgetPrioritySchema, ChildrenIntentSchema, FlightOptionSchema, StayOptionSchema, StayPreferenceSchema } from "@vacation/contracts";
 import { z } from "zod";
 import { UpstreamApiError } from "./lib/http.js";
 import { scanFlightPriceWindow, searchFlights, type ScanFlightPriceWindowParams } from "./providers/duffel.js";
@@ -110,7 +110,7 @@ export function createTravelMcpServer(): McpServer {
   }, safeToolWrapper("search_flights", DUFFEL, searchFlights));
 
   server.registerTool("search_stays", {
-    description: "Find hotels and their lowest available rates for a city and stay dates. countryCode (ISO 3166-1 alpha-2) is resolved from cityName when omitted. With preferences (e.g. kitchen, quiet, pool), only stays verified to meet all of them are returned when any exist; each stay lists its matchedPreferences. Each stay ID is an offer ID for check_stay_rate.",
+    description: "Find hotels and their lowest available rates for a city and stay dates, ranked by fit: guest rating, stars and distance from the centre traded against price according to priority (cheapest | balanced | comfort). countryCode (ISO 3166-1 alpha-2) is resolved from cityName when omitted. With preferences (e.g. kitchen, quiet, pool), only stays verified to meet all of them are returned when any exist; each stay lists its matchedPreferences. Each stay ID is an offer ID for check_stay_rate.",
     inputSchema: z.object({
       cityName,
       countryCode: z.string().trim().regex(/^[A-Za-z]{2}$/).optional(),
@@ -122,6 +122,7 @@ export function createTravelMcpServer(): McpServer {
       maxBudgetTotal: z.number().nonnegative().optional(),
       maxResults,
       preferences: z.array(StayPreferenceSchema).optional(),
+      priority: BudgetPrioritySchema.optional(),
     }).refine(({ checkIn, checkOut }) => checkOut > checkIn, {
       path: ["checkOut"], message: "checkOut must be after checkIn.",
     }),
@@ -149,10 +150,11 @@ export function createTravelMcpServer(): McpServer {
     getWeatherWindow({ ...rest, ...(lng !== undefined ? { lon: lng } : {}) })));
 
   server.registerTool("search_activities", {
-    description: "Find places and activities in a city, with optional interest tags and a radius in meters.",
+    description: "Find the most notable places and activities in a city for the traveller's interests (tags and/or free text such as 'beach', 'food', 'museums', 'nightlife'). Results are balanced across interests, ranked by notability, and list the matchedInterests each place serves.",
     inputSchema: z.object({
       cityName,
       tags: ActivitiesIntentSchema.shape.tags,
+      freeText: z.string().trim().max(500).optional(),
       radiusMeters: z.number().positive().optional(),
       maxResults,
     }),
