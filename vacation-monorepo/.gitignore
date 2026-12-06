@@ -25,3 +25,6 @@ Thumbs.db
 # pnpm workspace: npm lockfiles are not used
 package-lock.json
 .idea/
+
+# Local CA certificates for Docker builds
+docker/certs/*.pem

@@ -1,0 +1,45 @@
+# docker compose --env-file apps/orchestrator/.env up --build -d  ->  http://localhost:3000
+# Keys come from the --env-file (or vacation-monorepo/.env, read by default).
+# Without travel keys, set USE_MOCK_TOOLS=true; with no keys at all, build
+# the web image offline with NEXT_PUBLIC_USE_MOCK=true.
+x-keys: &keys
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+  GROQ_API_KEY: ${GROQ_API_KEY:-}
+  GROQ_BASE_URL: ${GROQ_BASE_URL:-https://api.groq.com/openai/v1}
+  GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}
+  DUFFEL_ACCESS_TOKEN: ${DUFFEL_ACCESS_TOKEN:-}
+  LITEAPI_API_KEY: ${LITEAPI_API_KEY:-}
+  GEOAPIFY_API_KEY: ${GEOAPIFY_API_KEY:-}
+  OPEN_METEO_BASE_URL: ${OPEN_METEO_BASE_URL:-https://api.open-meteo.com/v1}
+  UPSTASH_REDIS_REST_URL: ${UPSTASH_REDIS_REST_URL:-}
+  UPSTASH_REDIS_REST_TOKEN: ${UPSTASH_REDIS_REST_TOKEN:-}
+
+services:
+  mcp-tools:
+    build: { context: ., target: mcp-tools }
+    environment:
+      <<: *keys
+      MCP_PORT: "4001"
+    restart: unless-stopped
+
+  orchestrator:
+    build: { context: ., target: orchestrator }
+    environment:
+      <<: *keys
+      ORCHESTRATOR_PORT: "4000"
+      MCP_SERVER_URL: http://mcp-tools:4001/mcp
+      USE_MOCK_TOOLS: ${USE_MOCK_TOOLS:-false}
+    depends_on: [mcp-tools]
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      target: web
+      args:
+        NEXT_PUBLIC_USE_MOCK: ${NEXT_PUBLIC_USE_MOCK:-false}
+        NEXT_PUBLIC_ORCHESTRATOR_URL: http://orchestrator:4000
+    depends_on: [orchestrator]
+    ports: ["${WEB_PORT:-3000}:3000"]
+    restart: unless-stopped
