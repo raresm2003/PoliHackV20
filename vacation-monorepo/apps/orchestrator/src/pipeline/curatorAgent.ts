@@ -17,7 +17,11 @@ import {
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { generateStructured } from "../llm/client.js";
-import type { AlignedPair, FeasibilityResult } from "./feasibilityEngine.js";
+import {
+  stayQuality,
+  type AlignedPair,
+  type FeasibilityResult,
+} from "./feasibilityEngine.js";
 
 const ARCHETYPES: readonly TradeoffArchetype[] = [
   "value",
@@ -319,19 +323,24 @@ export async function curateWorkspace(
     "You are a precision travel Curator. Select ONLY verified IDs and short tradeoff labels—NEVER output raw prices, totals, or timestamps.",
     "RULES:",
     "1. primaryFlightId and primaryStayId MUST come from the provided alignedPairs list so check-in/check-out dates match and budget rules hold.",
-    "2. Pick up to 3 genuinely distinct alternatives for flightAlternatives and stayAlternatives:",
+    "   alignedPairs are already ranked best-fit first for the traveler's budget priority (stay quality, location and total cost). Prefer the first pair unless another one clearly serves the traveler's stated needs better (party notes, stay preferences, children). Do NOT default to the cheapest pair unless budget.priority is 'cheapest'.",
+    "2. Stays: judge by rating together with reviewCount (a 9.4 with 3000 reviews beats a 9.6 with 12), stars, distanceKm from the city centre (lower is better for city trips), and matchedPreferences (stays meeting the traveler's requirements win).",
+    "3. Pick up to 3 genuinely distinct alternatives for flightAlternatives and stayAlternatives:",
     "   - value: meaningfully cheaper with an honest trade-off.",
-    "   - comfort: better quality or convenience (e.g., direct flight, higher rating, or better amenities).",
+    "   - comfort: better quality or convenience (e.g., direct flight, higher rating, or central location).",
     "   - wildcard: different style or neighborhood—and for Flights, prefer a candidate on shifted dates inside the user's flexible window if available.",
-    "3. Keep every tradeoffLabel under 36 characters, punchy, and without redundant price numbers (e.g. 'Direct morning · +bags').",
-    "4. windowRationale must be 1-2 concise sentences explaining why these dates and primary picks won.",
+    "4. Keep every tradeoffLabel under 36 characters, punchy, and without redundant price numbers (e.g. 'Direct morning · +bags').",
+    "5. windowRationale must be 1-2 concise sentences explaining why these dates and primary picks won. Do not mention weather unless weatherSummary is provided.",
   ].join("\n");
 
   const promptPayload = {
     intent: input.intent,
     ...(input.windowContext ? { windowContext: input.windowContext } : {}),
     ...(input.weatherSummary ? { weatherSummary: input.weatherSummary } : {}),
-    alignedPairs: alignedPairs.slice(0, 20),
+    alignedPairs: alignedPairs.slice(0, 20).map((pair, index) => ({
+      fitRank: index + 1,
+      ...pair,
+    })),
     flights: feasibleFlights.map((f) => ({
       id: f.id,
       airline: f.airlineName,
@@ -348,11 +357,16 @@ export async function curateWorkspace(
       neighborhood: s.neighborhood,
       rating: s.rating,
       reviewCount: s.reviewCount,
+      ...(s.stars !== undefined ? { stars: s.stars } : {}),
+      ...(s.distanceKm !== undefined ? { distanceKm: s.distanceKm } : {}),
+      qualityScore: Math.round(stayQuality(s) * 100) / 100,
       checkIn: s.checkIn,
       checkOut: s.checkOut,
       totalPrice: s.totalPrice,
       currency: s.currency,
-      amenities: s.amenities.slice(0, 4),
+      cancellationPolicy: s.cancellationPolicy,
+      amenities: s.amenities.slice(0, 6),
+      ...(s.matchedPreferences ? { matchedPreferences: s.matchedPreferences } : {}),
     })),
   };
 
@@ -413,11 +427,8 @@ export async function curateWorkspace(
   // Activities are the city's top matches, already ranked by feasibility.
   const activityItems = feasibleActivities.slice(0, MAX_ACTIVITIES);
 
-  const weatherSummary: WeatherSummary = input.weatherSummary ?? {
-    avgTempC: 20,
-    rainChancePct: 15,
-    summary: "Mild conditions expected across your travel dates.",
-  };
+  // Only a real forecast is shown; trips further out have no weather.
+  const weatherSummary: WeatherSummary | undefined = input.weatherSummary;
 
   const tripId = input.tripId?.trim() || `trip_${randomUUID().slice(0, 8)}`;
   const dataSource =
@@ -432,7 +443,7 @@ export async function curateWorkspace(
       end: primaryFlight.returnDate,
     },
     windowRationale: selection.windowRationale,
-    weatherSummary,
+    ...(weatherSummary ? { weatherSummary } : {}),
     slots: {
       flight: {
         selected: primaryFlight,

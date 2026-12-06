@@ -1,6 +1,7 @@
 import {
   roundCurrency,
   type ActivityOption,
+  type BudgetPriority,
   type FlightOption,
   type StayOption,
   type VacationIntent,
@@ -107,6 +108,55 @@ function compareStaysByRating(a: StayOption, b: StayOption): number {
   return a.id.localeCompare(b.id);
 }
 
+/** Price-vs-quality weights per budget priority. */
+const PRIORITY_WEIGHTS: Record<BudgetPriority, { quality: number; cost: number }> = {
+  cheapest: { quality: 0.35, cost: 0.65 },
+  balanced: { quality: 0.6, cost: 0.4 },
+  comfort: { quality: 0.85, cost: 0.15 },
+};
+
+const CITY_BASE_MAX_KM = 8;
+
+function clamp01(value: number): number {
+  return Math.min(1, Math.max(0, value));
+}
+
+/**
+ * 0-1 estimate of how good a stay is regardless of price: guest rating
+ * (trusted more with more reviews), stars, distance from the centre, and
+ * how many of the traveller's requirements it was verified to meet.
+ */
+export function stayQuality(stay: StayOption): number {
+  const rating = stay.rating > 0 ? stay.rating : 7;
+  const confidence = Math.min(1, Math.log10(stay.reviewCount + 1) / 3);
+  const trustedRating = clamp01((rating - 6) / 4) * (0.55 + 0.45 * confidence);
+  const stars = stay.stars !== undefined ? clamp01((stay.stars - 2) / 3) : 0.4;
+  const location =
+    stay.distanceKm !== undefined
+      ? 1 - Math.min(1, stay.distanceKm / CITY_BASE_MAX_KM)
+      : 0.5;
+  const preferences = Math.min(0.15, (stay.matchedPreferences?.length ?? 0) * 0.05);
+  return 0.6 * trustedRating + 0.15 * stars + 0.25 * location + preferences;
+}
+
+/** Ranks stays best-fit first for the traveller's budget priority. */
+function sortStaysByFit(stays: StayOption[], priority: BudgetPriority): StayOption[] {
+  const prices = stays.map((s) => s.totalPrice);
+  const min = Math.min(...prices);
+  const max = Math.max(...prices);
+  const weights = PRIORITY_WEIGHTS[priority];
+  const fit = new Map(
+    stays.map((stay) => [
+      stay.id,
+      weights.quality * stayQuality(stay) +
+        weights.cost * (max > min ? 1 - (stay.totalPrice - min) / (max - min) : 1),
+    ])
+  );
+  return [...stays].sort(
+    (a, b) => fit.get(b.id)! - fit.get(a.id)! || compareStaysByPrice(a, b)
+  );
+}
+
 function trimFlightsWithDiversity(flights: FlightOption[]): FlightOption[] {
   if (flights.length <= MAX_CANDIDATES_PER_SLOT) {
     return [...flights].sort(compareFlightsByPrice);
@@ -200,14 +250,16 @@ interface RawPair {
 function trimStaysWithDiversity(
   stays: StayOption[],
   keptFlights: FlightOption[],
-  survivingPairs: RawPair[]
+  survivingPairs: RawPair[],
+  priority: BudgetPriority
 ): StayOption[] {
   if (stays.length <= MAX_CANDIDATES_PER_SLOT) {
-    return [...stays].sort(compareStaysByPrice);
+    return sortStaysByFit(stays, priority);
   }
 
   const byPrice = [...stays].sort(compareStaysByPrice);
   const byRating = [...stays].sort(compareStaysByRating);
+  const byFit = sortStaysByFit(stays, priority);
 
   const selected: StayOption[] = [];
   const selectedIds = new Set<string>();
@@ -223,7 +275,8 @@ function trimStaysWithDiversity(
     }
   };
 
-  // 1. Cheapest stay and highest-rated stay
+  // 1. Best fit, cheapest and highest-rated stay
+  addStay(byFit[0]);
   addStay(byPrice[0]);
   addStay(byRating[0]);
 
@@ -243,21 +296,25 @@ function trimStaysWithDiversity(
     }
   }
 
-  // 3. Fill remaining slots with cheapest stays
-  for (const stay of byPrice) {
+  // 3. Fill remaining slots with the best-fitting stays
+  for (const stay of byFit) {
     if (selected.length >= MAX_CANDIDATES_PER_SLOT) {
       break;
     }
     addStay(stay);
   }
 
-  return selected.sort(compareStaysByPrice);
+  return sortStaysByFit(selected, priority);
 }
 
 function computeActivityAffinity(
   activity: ActivityOption,
   intent: VacationIntent
 ): number {
+  // Live providers report which of the traveller's interests a place serves.
+  if (activity.matchedInterests) {
+    return activity.matchedInterests.length;
+  }
   const tags = intent.activities?.tags ?? [];
   if (tags.length === 0) {
     return 0;
@@ -274,10 +331,14 @@ function computeActivityAffinity(
 }
 
 /**
- * Ranks activities best match first: the most interest tags matched, then the
- * provider's own order (Geoapify lists the most prominent places first).
- * Duplicate names are dropped. Price never decides the rank.
+ * Ranks activities best match first: the most interest tags matched, then
+ * notability (relevanceScore), then the provider's own order (Geoapify lists
+ * the most prominent places first). Duplicate names are dropped, and no
+ * single category may take more than MAX_ACTIVITIES_PER_CATEGORY of the top
+ * places while other kinds of places remain. Price never decides the rank.
  */
+const MAX_ACTIVITIES_PER_CATEGORY = 3;
+
 export function rankActivities(
   activities: ActivityOption[],
   intent: VacationIntent,
@@ -290,15 +351,35 @@ export function rankActivities(
     seen.add(key);
     return true;
   });
-  return unique
+  const ranked = unique
     .map((activity, index) => ({
       activity,
       index,
       affinity: computeActivityAffinity(activity, intent),
+      relevance: activity.relevanceScore ?? 0,
     }))
-    .sort((a, b) => b.affinity - a.affinity || a.index - b.index)
-    .slice(0, limit)
+    .sort(
+      (a, b) =>
+        b.affinity - a.affinity ||
+        b.relevance - a.relevance ||
+        a.index - b.index
+    )
     .map(({ activity }) => activity);
+
+  // Keep the ranked order, but don't let one kind of place dominate.
+  const selected: ActivityOption[] = [];
+  const overflow: ActivityOption[] = [];
+  const perCategory = new Map<string, number>();
+  for (const activity of ranked) {
+    const count = perCategory.get(activity.category) ?? 0;
+    if (count >= MAX_ACTIVITIES_PER_CATEGORY) {
+      overflow.push(activity);
+      continue;
+    }
+    perCategory.set(activity.category, count + 1);
+    selected.push(activity);
+  }
+  return [...selected, ...overflow].slice(0, limit);
 }
 
 function trimActivitiesWithDiversity(
@@ -306,6 +387,23 @@ function trimActivitiesWithDiversity(
   intent: VacationIntent
 ): ActivityOption[] {
   return rankActivities(activities, intent);
+}
+
+function rankPairsByFit(pairs: RawPair[], priority: BudgetPriority): RawPair[] {
+  if (pairs.length < 2) return pairs;
+  const costs = pairs.map((p) => p.combinedCost);
+  const min = Math.min(...costs);
+  const max = Math.max(...costs);
+  const weights = PRIORITY_WEIGHTS[priority];
+  const fit = new Map(
+    pairs.map((pair) => [
+      pair,
+      weights.quality * stayQuality(pair.stay) +
+        weights.cost * (max > min ? 1 - (pair.combinedCost - min) / (max - min) : 1),
+    ])
+  );
+  // Array.prototype.sort is stable: ties keep the cheapest-first order.
+  return [...pairs].sort((a, b) => fit.get(b)! - fit.get(a)!);
 }
 
 /**
@@ -473,16 +571,24 @@ export function filterAndScoreCandidates(
   let feasibleStays = trimStaysWithDiversity(
     preTrimStays,
     feasibleFlights,
-    survivingPairs
+    survivingPairs,
+    intent.budget.priority
   );
 
   const keptFlightIds = new Set(feasibleFlights.map((f) => f.id));
   const keptStayIds = new Set(feasibleStays.map((s) => s.id));
 
-  const finalRawPairs = survivingPairs.filter(
+  const keptPairs = survivingPairs.filter(
     (pair) =>
       keptFlightIds.has(pair.flight.id) && keptStayIds.has(pair.stay.id)
   );
+  // Within budget, pairs are ranked best-fit first (stay quality vs total
+  // cost, weighted by priority) so the default pick is not simply the
+  // cheapest. The over-budget fallback stays cheapest-first.
+  const finalRawPairs =
+    budgetStatus === "over_budget_fallback"
+      ? keptPairs
+      : rankPairsByFit(keptPairs, intent.budget.priority);
 
   // Ensure every returned flight/stay still participates in final alignedPairs
   const pairedFlightIds = new Set(finalRawPairs.map((p) => p.flight.id));

@@ -55,6 +55,10 @@ describe("planIntentAndWindows", () => {
     vi.clearAllMocks();
   });
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("returns 2-3 valid slices inside a 21-day window for tripLengthDays { min: 3, max: 5 }", async () => {
     const windowDays = build21DayDates("2027-05-10");
     const windowStart = windowDays[0]!;
@@ -135,7 +139,9 @@ describe("planIntentAndWindows", () => {
     });
 
     expect(tools.getPriceWindow).toHaveBeenCalledTimes(2);
-    expect(tools.getWeather).toHaveBeenCalledTimes(2);
+    // The window lies beyond the 2-week forecast horizon: weather would be a
+    // guess, so it is neither fetched nor used to rank slices.
+    expect(tools.getWeather).not.toHaveBeenCalled();
     expect(result.candidateDestinations).toHaveLength(2);
     expect(result.slices.length).toBeGreaterThanOrEqual(2);
     expect(result.slices.length).toBeLessThanOrEqual(3);
@@ -147,8 +153,8 @@ describe("planIntentAndWindows", () => {
       expect(length).toBeGreaterThanOrEqual(3);
       expect(length).toBeLessThanOrEqual(5);
       expect(slice.estimatedFlightPrice).toBeGreaterThan(0);
-      expect(slice.rainChancePct).toBeGreaterThanOrEqual(0);
-      expect(slice.rainChancePct).toBeLessThanOrEqual(100);
+      expect(slice.rainChancePct).toBeUndefined();
+      expect(slice.avgTempC).toBeUndefined();
       expect(typeof slice.score).toBe("number");
     }
 
@@ -159,15 +165,65 @@ describe("planIntentAndWindows", () => {
       );
     }
 
-    // #1 slice should capture Lisbon's cheap & dry May 11-15 window
+    // #1 slice should capture Lisbon's cheap May 11-15 window
     const best = result.slices[0]!;
     expect(best.destination.iataCode).toBe("LIS");
     expect(best.startDate).toBe("2027-05-11");
     expect(best.estimatedFlightPrice).toBe(140);
-    expect(best.rainChancePct).toBe(5);
     expect(result.windowRationale).toContain("Lisbon");
     expect(result.windowRationale).toContain(best.startDate);
+    expect(result.windowRationale).not.toMatch(/rain|°C/);
     expect(progressMessages.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("ranks date slices by the real forecast when the whole window is within 2 weeks", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-05-08T09:00:00Z") });
+    const windowDays = build21DayDates("2027-05-10").slice(0, 11); // May 10-20
+    const windowStart = windowDays[0]!;
+    const windowEnd = windowDays[windowDays.length - 1]!;
+
+    const mergedIntent: VacationIntent = {
+      location: { mode: "exact", queries: ["Lisbon"], originIata: "OTP" },
+      period: {
+        mode: "window",
+        startDate: windowStart,
+        endDate: windowEnd,
+        tripLengthDays: { min: 3, max: 3 },
+        preferWeekends: false,
+      },
+      party: { adults: 2 },
+      budget: { currency: "EUR", priority: "comfort" },
+      activities: {},
+    };
+    mockGenerateStructured.mockResolvedValueOnce({
+      intent: mergedIntent,
+      candidateDestinations: [lisbon],
+    });
+
+    const tools: TravelToolProvider = {
+      // Flat prices: only the weather can separate the slices.
+      getPriceWindow: vi.fn(async () =>
+        windowDays.map((date): PriceWindowPoint => ({ date, price: 200, currency: "EUR" }))
+      ),
+      getWeather: vi.fn(async () =>
+        windowDays.map((date, idx): WeatherDay => ({
+          date,
+          avgTempC: 22,
+          rainChancePct: idx >= 6 && idx <= 9 ? 0 : 80, // dry May 16-19
+        }))
+      ),
+    };
+
+    const result = await planIntentAndWindows({
+      formIntent: { location: mergedIntent.location, period: mergedIntent.period },
+      tools,
+    });
+
+    expect(tools.getWeather).toHaveBeenCalledTimes(1);
+    const best = result.slices[0]!;
+    expect(best.startDate).toBe("2027-05-16");
+    expect(best.rainChancePct).toBe(0);
+    expect(result.windowRationale).toContain("rain");
   });
 
   it("favors weekend-covering slices when preferWeekends is true", async () => {

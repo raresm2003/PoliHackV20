@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import { Circle, CircleCheck, CloudRain, Database, Info, LoaderCircle, Sun } from "lucide-react";
-import type { TripWorkspaceState } from "@vacation/contracts";
+import { isWithinForecastHorizon, type TripWorkspaceState } from "@vacation/contracts";
 import { ActivitiesCard } from "@/components/activities-card";
 import { FlightCard } from "@/components/flight-card";
 import type { SlotCardProps } from "@/components/slot-card";
@@ -167,7 +167,10 @@ export function TripCanvas({
 
   const { selectedDates, weatherSummary, slots, pricing } = workspace;
   const nights = nightsBetween(selectedDates.start, selectedDates.end);
-  const WeatherIcon = weatherSummary.rainChancePct >= 40 ? CloudRain : Sun;
+  // Forecasts more than 2 weeks out are not reliable, so none is shown.
+  const forecast =
+    weatherSummary && isWithinForecastHorizon(selectedDates.start) ? weatherSummary : undefined;
+  const WeatherIcon = forecast && forecast.rainChancePct >= 40 ? CloudRain : Sun;
   const busy = resyncingSlots.length > 0;
 
   return (
@@ -186,10 +189,12 @@ export function TripCanvas({
               <Database className={styles.dataBadgeIcon} />
               {DATA_SOURCE[workspace.dataSource].label}
             </Badge>
-            <Badge variant="secondary" className={styles.weatherBadge}>
-              <WeatherIcon className={styles.weatherBadgeIcon} />
-              {weatherSummary.avgTempC}°C · {weatherSummary.rainChancePct}% rain
-            </Badge>
+            {forecast && (
+              <Badge variant="secondary" className={styles.weatherBadge} title={forecast.summary}>
+                <WeatherIcon className={styles.weatherBadgeIcon} />
+                {forecast.avgTempC}°C · {forecast.rainChancePct}% rain
+              </Badge>
+            )}
           </div>
         </header>
 

@@ -421,4 +421,54 @@ describe("filterAndScoreCandidates", () => {
     expect(keptStayIds).toContain("stay_p_1");
     expect(keptStayIds).toContain("stay_p_14");
   });
+
+  it("ranks aligned pairs by stay quality vs cost according to budget priority", () => {
+    const flight = makeFlight("flt_1", { totalPrice: 250 });
+    // Cheap but poorly reviewed and far out vs. a little dearer, excellent and central.
+    const budgetMotel = makeStay("stay_motel", {
+      totalPrice: 380,
+      rating: 7.1,
+      reviewCount: 40,
+      stars: 2,
+      distanceKm: 7.5,
+    });
+    const centralHotel = makeStay("stay_central", {
+      totalPrice: 520,
+      rating: 9.4,
+      reviewCount: 3200,
+      stars: 4,
+      distanceKm: 0.6,
+    });
+
+    const rank = (priority: "cheapest" | "balanced" | "comfort") =>
+      filterAndScoreCandidates({
+        intent: makeIntent({ budget: { currency: "EUR", hardMax: 2000, priority } }),
+        flights: [flight],
+        stays: [budgetMotel, centralHotel],
+        activities: [],
+      }).alignedPairs.map((p) => p.stayId);
+
+    expect(rank("balanced")).toEqual(["stay_central", "stay_motel"]);
+    expect(rank("comfort")).toEqual(["stay_central", "stay_motel"]);
+    expect(rank("cheapest")).toEqual(["stay_motel", "stay_central"]);
+  });
+
+  it("orders activities by matched interests, then notability", () => {
+    const result = filterAndScoreCandidates({
+      intent: makeIntent({ activities: { tags: ["beach"] } }),
+      flights: [makeFlight("flt_1")],
+      stays: [makeStay("stay_1")],
+      activities: [
+        makeActivity("act_plaque", { relevanceScore: 1.2, estimatedPrice: 0, matchedInterests: [] }),
+        makeActivity("act_castle", { relevanceScore: 9.1, estimatedPrice: 12, matchedInterests: [] }),
+        makeActivity("act_beach", { relevanceScore: 4.0, estimatedPrice: 0, matchedInterests: ["beach"] }),
+      ],
+    });
+
+    expect(result.feasibleActivities.map((a) => a.id)).toEqual([
+      "act_beach",
+      "act_castle",
+      "act_plaque",
+    ]);
+  });
 });

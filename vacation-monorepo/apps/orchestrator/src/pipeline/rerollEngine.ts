@@ -15,7 +15,6 @@ import {
   type TradeoffArchetype,
   type TripWorkspaceState,
   type VacationIntent,
-  type WeatherSummary,
 } from "@vacation/contracts";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -32,6 +31,7 @@ import {
   planIntentAndWindows,
   type TravelToolProvider,
 } from "./intentPlanner.js";
+import { fetchTripWeather } from "./weatherPolicy.js";
 
 const ARCHETYPES: readonly TradeoffArchetype[] = [
   "value",
@@ -577,6 +577,7 @@ async function runFullPipeline(params: {
             adults: plan.intent.party.adults,
             currency,
             notes: plan.intent.party.notes,
+            priority: plan.intent.budget.priority,
           }),
         ]);
         return { sliceFlights, sliceStays };
@@ -618,11 +619,6 @@ async function runFullPipeline(params: {
   const stays = dedupeById(sliceResults.flatMap((r) => r.sliceStays));
   const uniqueActivities = dedupeById(activities);
 
-  const weatherSummary: WeatherSummary = {
-    avgTempC: primarySlice.avgTempC,
-    rainChancePct: primarySlice.rainChancePct,
-    summary: `Expected ${primarySlice.avgTempC}°C average with a ${primarySlice.rainChancePct}% chance of rain.`,
-  };
   emit.stepFinished("tool_search");
 
   // Stage 3: be-2 (Feasibility Engine)
@@ -637,12 +633,28 @@ async function runFullPipeline(params: {
 
   // Stage 4: be-3 (Curator Agent)
   emit.stepStarted("curation");
-  const workspace = await curateWorkspace({
+  const curated = await curateWorkspace({
     tripId,
     intent: plan.intent,
     feasibility,
-    weatherSummary,
     windowContext: plan.windowRationale,
+  });
+
+  // Weather only for trips starting within the forecast horizon (2 weeks);
+  // further out it would be a guess, so the workspace carries none.
+  const destinationIata = curated.slots.flight.selected.destinationIata;
+  const destination =
+    plan.slices.find((slice) => slice.destination.iataCode === destinationIata)
+      ?.destination ?? primarySlice.destination;
+  const weatherSummary = await fetchTripWeather({
+    getWeather: tools.getWeather?.bind(tools),
+    coordinates: { lat: destination.lat, lng: destination.lng },
+    startDate: curated.selectedDates.start,
+    endDate: curated.selectedDates.end,
+  });
+  const workspace = TripWorkspaceStateSchema.parse({
+    ...curated,
+    ...(weatherSummary ? { weatherSummary } : {}),
   });
   sessions.set(workspace);
   emit.stepFinished("curation");
@@ -717,11 +729,12 @@ export async function handleAgentTurn(
       "The plan has three slots: 'flight', 'accommodation' (the stay / hotel) and 'activities' (experiences, things to do).",
       "Classify the message as:",
       "- 'partial_reroll': the user wants a different or better pick for one or more slots at the same destination and dates.",
-      "  Examples: 'give me new accommodations' -> ['accommodation']; 'other experiences' -> ['activities']; 'cheaper flight' -> ['flight']; 'make it cheaper' -> the slots that can save money; 'keep the flight, find a quieter hotel' -> ['accommodation'].",
+      "  Examples: 'give me new accommodations' -> ['accommodation']; 'other experiences' -> ['activities']; 'cheaper flight' -> ['flight']; 'make it cheaper' -> the slots that can save money; 'keep the flight, find a quieter hotel' -> ['accommodation']; 'indoor activities' -> ['activities'].",
       "- 'new_search': the user wants a different destination or different travel dates.",
       "- 'answer_question': the user only asks something and does not ask for a change.",
       "For 'partial_reroll', put only the slots to change in targetSlots, and put concrete requirements in intentPatch (stayNotes for stay wishes like 'quiet' or 'kitchen'; activityTags/activityFreeText for activity wishes; budgets as numbers).",
       "conversationalReply: for 'answer_question', answer in at most 2 short plain sentences, using only facts from currentWorkspace, with prices like '€420'. Never mention IDs, JSON or internal field names. For other actions, write a short acknowledgement.",
+      "If the workspace has no weatherSummary, the trip is more than 2 weeks away: say a reliable forecast is not available yet and never estimate the weather.",
     ].join("\n"),
     prompt: JSON.stringify(
       {
@@ -930,6 +943,7 @@ export async function handleAgentTurn(
             checkOut: cloned.selectedDates.end,
             adults: cloned.intent.party.adults,
             currency,
+            priority: cloned.intent.budget.priority,
             // Keep the traveller's standing requirements (e.g. "kitchen")
             // alongside whatever this follow-up asks for.
             notes: [cloned.intent.party.notes, patch?.stayNotes ?? userMessage]
@@ -1076,6 +1090,7 @@ export async function handleAgentTurn(
         "The traveller's current pick is not in the lists: they asked for something different.",
         "Choose the primary option that best fits userMessage. Prefer candidates with previouslyShown=false, unless one with previouslyShown=true clearly fits the request better (for example the cheapest when they asked for cheaper).",
         "Then pick up to 3 distinct alternatives per slot (value, comfort, wildcard) with plain tradeoffLabels under 36 characters, e.g. 'Cheaper, further out' or 'Top rated, near the beach'.",
+        "Candidate lists are pre-ranked best-fit first. For stays weigh rating with reviewCount (a 9.4 with 3000 reviews beats a 9.6 with 12), stars, distanceKm from the centre and matchedPreferences against price, following budgetPriority.",
       ].join("\n"),
       prompt: JSON.stringify(
         {
@@ -1083,6 +1098,10 @@ export async function handleAgentTurn(
           slotsToChange,
           remainingBudget: remainingHardMax,
           currency,
+          budgetPriority: cloned.intent.budget.priority,
+          ...(cloned.intent.party.notes
+            ? { partyNotes: cloned.intent.party.notes }
+            : {}),
           ...(feasibleFlights.length > 0
             ? {
                 feasibleFlights: feasibleFlights.map((f) => ({
@@ -1102,6 +1121,10 @@ export async function handleAgentTurn(
                   name: s.name,
                   neighborhood: s.neighborhood,
                   rating: s.rating,
+                  reviewCount: s.reviewCount,
+                  ...(s.stars !== undefined ? { stars: s.stars } : {}),
+                  ...(s.distanceKm !== undefined ? { distanceKm: s.distanceKm } : {}),
+                  ...(s.matchedPreferences ? { matchedPreferences: s.matchedPreferences } : {}),
                   totalPrice: s.totalPrice,
                   amenities: s.amenities.slice(0, 5),
                   previouslyShown: shownStays.has(nameKey(s)),
